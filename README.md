@@ -1,10 +1,14 @@
 # 50 Days of Python
 
-One lesson a day for 50 days, with 404 exercises that check your code for you. It is a single file. There is nothing to install, no account, and it works without internet.
+One lesson a day for 50 days, with 418 exercises that check your code for you. A test each week finds your weak topics and builds a practice day for them.
+
+**[Open the course](https://aaravnanda15.github.io/50-days-of-python/)** in your browser, or download it below. There is nothing to install and no account.
 
 ![A solved exercise from day 1](preview.png)
 
-## Start
+## Download it
+
+The download is a single file and works without internet.
 
 1. **[Download the course](https://github.com/aaravnanda15/50-days-of-python/archive/refs/heads/main.zip)** (a ZIP, about 2 MB).
 2. Open the ZIP. On Windows, right-click it and choose **Extract All**. On a Mac, double-click it.
@@ -20,6 +24,7 @@ One lesson a day for 50 days, with 404 exercises that check your code for you. I
 ## Your progress
 
 - It is saved in your browser, on your computer. Nobody else can see it.
+- The website and the downloaded file keep separate progress. Choose one and stay with it.
 - Use the same browser each day, and keep the file in the same folder.
 - Clearing your browser's data erases it. Private windows do not keep it.
 
@@ -28,6 +33,8 @@ One lesson a day for 50 days, with 404 exercises that check your code for you. I
 - A lesson each day, from first variables to functions, files, JSON, objects, algorithms, SQL and working with AI tools.
 - Python running inside the page, with a terminal you can open on any day.
 - 11 labs, including sorting, SQL, logic, networks and a small neuron.
+- A weekly test on what you have finished, with weak topics coming back until you know them. It gives you a practice day, and a prompt that you can paste into any AI.
+- A "When to use what" table each day, collected under **Tips**.
 - A **Copy question for AI** button that asks for a hint, not the answer.
 
 A few optional steps (days 21 to 24) use real Python on your own computer. You can skip them.
