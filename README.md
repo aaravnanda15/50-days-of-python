@@ -6,11 +6,12 @@ One lesson a day for 50 days, with 404 exercises that check your code for you. I
 
 ## Start
 
-1. **[Download the course](https://github.com/aaravnanda15/50-days-of-python/releases/latest/download/50-days-of-python.html)** (one file, about 3 MB).
-2. Move the file from Downloads to a folder you will keep, such as Documents.
-3. Double-click it. It opens in your browser. Begin with day 1.
+1. **[Download the course](https://github.com/aaravnanda15/50-days-of-python/archive/refs/heads/main.zip)** (a ZIP, about 2 MB).
+2. Open the ZIP. On Windows, right-click it and choose **Extract All**. On a Mac, double-click it.
+3. Move the folder from Downloads to somewhere you will keep it, such as Documents.
+4. Open the folder and double-click **50-days-of-python.html**. It opens in your browser. Begin with day 1.
 
-**If that link does not download anything:** press the green **Code** button at the top of this page, then **Download ZIP**. On Windows, right-click the ZIP and choose **Extract All** first, then open `50-days-of-python.html` from the new folder.
+**Do not want a ZIP?** Open [the course file's page](https://github.com/aaravnanda15/50-days-of-python/blob/main/50-days-of-python.html) and press the download icon at its top right.
 
 **If it opens as text or in the wrong app:** right-click the file, choose **Open with**, and pick Chrome, Edge, Firefox or Safari.
 
