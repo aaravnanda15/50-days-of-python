@@ -1,9 +1,9 @@
 {
 const $ = (t, p = {}, ...kids) => { const e = document.createElement(t);
   for (const k in p) k in e && k !== 'list' ? e[k] = p[k] : e.setAttribute(k, p[k]);
-  e.append(...kids.flat().filter(x => x != null)); return e; };
+  e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const main = document.getElementById('main');
+const byId = id => document.getElementById(id), main = byId('main'), topBar = byId('top'), foot = byId('foot');
 let DAYS = [], TOPICS = [], S = {last: 1, solved: {}, code: {}};
 const STAGES = [
   ['Speak Python', 'Values, decisions, loops, lists and functions, ending in a planner you can use.'],
@@ -20,7 +20,7 @@ const saveEl = document.getElementById('save');
 const local = () => { try { localStorage.setItem('py50', JSON.stringify(S)); } catch { if (window.CLASS) saveEl.textContent = 'Not saved: this browser blocks storage'; } };
 function save(day) { local(); if (!store) return;
   clearTimeout(timers[day]); timers[day] = setTimeout(async () => {
-    try { await store.doc('day-' + day).set({solved: S.solved[day] || {}, code: S.code[day] || {}, at: Date.now()}); saveEl.textContent = 'Saved'; }
+    try { await store.doc('day-' + day).set({solved: S.solved[day] || {}, code: S.code[day] || {}, pos: S.pos?.[day] || 0, at: Date.now()}); saveEl.textContent = ''; }
     catch { saveEl.textContent = 'Saved on this device only'; } }, 1200); }
 let testT; function saveTests(keep) { if (!keep) S.testsAt = Date.now(); local(); if (!store) return; clearTimeout(testT); testT = setTimeout(() => store.doc('tests').set({tests: S.tests || [], cur: S.cur || null, at: S.testsAt}).catch(() => { saveEl.textContent = 'Saved on this device only'; }), 800); }
 let fresh = true; try { const o = JSON.parse(localStorage.getItem('py50')); if (o?.solved) { S = {...S, ...o}; fresh = false; } } catch {}
@@ -31,8 +31,8 @@ async function cloud() {
   for (const d of snap.docs) { if (d.id === 'files') { const f = d.data().files || {}; S.files = fresh ? {...S.files, ...f} : {...f, ...S.files}; continue; } if (d.id === 'tests') { const v = d.data(); if ((v.at || 0) > (S.testsAt || 0)) { S.tests = v.tests || []; S.cur = v.cur || null; S.testsAt = v.at; changed = true; } continue; } const n = d.id?.replace('day-', ''); if (!/^p?\d+$/.test(n)) continue; const v = d.data();
     const a = S.solved[n] || {}, b = {...a, ...(v.solved || {})};
     if (Object.keys(b).length > Object.keys(a).length) changed = true;
-    S.solved[n] = b; S.code[n] = {...(v.code || {}), ...(S.code[n] || {})}; }
-  store = col; local(); if (changed) { const y = scrollY; if (!main.contains(document.activeElement)) { route(); scrollTo(0, y); } }
+    S.solved[n] = b; S.code[n] = {...(v.code || {}), ...(S.code[n] || {})}; if (v.pos && !S.pos?.[n]) (S.pos ??= {})[n] = v.pos; }
+  store = col; local(); if (changed) { if (!main.contains(document.activeElement)) route(); }
   for (const n in S.solved) if (!snap.docs.some(d => d.id === 'day-' + n)) save(n);
   if (S.testsAt && !snap.docs.some(d => d.id === 'tests')) saveTests(true);
 }
@@ -79,7 +79,9 @@ const prose = s => $('div', {innerHTML: md(s || '')});
 function editor(id, text, onInput, label) {
   const pre = $('pre', {ariaHidden: 'true'}), ta = $('textarea', {id, value: text, spellcheck: false, autocapitalize: 'off', ariaLabel: label || 'Python code'});
   ta.setAttribute('autocorrect', 'off');
-  const draw = () => pre.innerHTML = hi(ta.value) + '\n ';
+  const nums = $('pre', {ariaHidden: 'true', className: 'nums'}), bad = $('i', {className: 'badline', hidden: true});
+  const draw = () => { pre.innerHTML = hi(ta.value) + '\n '; nums.textContent = ta.value.split('\n').map((_, i) => i + 1).join('\n'); bad.hidden = true; };
+  const mark = n => { bad.hidden = !(n > 0 && n <= ta.value.split('\n').length); bad.style.setProperty('--n', n - 1); };
   ta.addEventListener('input', () => { draw(); onInput?.(ta.value); });
   const put = (s, a, b) => { ta.setRangeText(s, a, b, 'end'); ta.dispatchEvent(new Event('input')); };
   let esc1 = false;
@@ -87,12 +89,12 @@ function editor(id, text, onInput, label) {
     if (e.key === 'Escape') { esc1 = true; return; }
     if (e.key === 'Tab' && !esc1) { e.preventDefault();
       if (e.shiftKey) { const n = v.slice(ls).match(/^ {0,4}/)[0].length; ta.setRangeText('', ls, ls + n, 'preserve'); ta.dispatchEvent(new Event('input')); } else put('    ', a, b); }
-    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ta.closest('section').querySelector('[data-run]')?.click(); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); (ta.closest('section')?.querySelector('[data-run]') || byId('go'))?.click(); }
     else if (e.key === 'Enter' && a === b) { e.preventDefault(); const line = v.slice(ls, a); put('\n' + line.match(/^ */)[0] + (/:\s*(#.*)?$/.test(line) ? '    ' : ''), a, b); }
     esc1 = false; });
-  draw(); return {el: $('div', {className: 'ed'}, $('div', {className: 'z'}, pre, ta)), ta, get value() { return ta.value; }, set value(v) { ta.value = v; draw(); onInput?.(v); }};
+  draw(); const el = $('div', {className: 'ed'}, nums, $('div', {className: 'z'}, bad, pre, ta)); el.mark = mark; return {el, ta, get value() { return ta.value; }, set value(v) { ta.value = v; draw(); onInput?.(v); }};
 }
-const show = (out, r) => { out.replaceChildren(r.out || '', r.error ? $('span', {className: 'err'}, (r.out && !r.out.endsWith('\n') ? '\n' : '') + r.error) : ''); if (!r.out && !r.error) out.textContent = '(ran with no output)'; };
+const show = (out, r) => { out.replaceChildren(r.out || '', r.error ? $('span', {className: 'err'}, (r.out && !r.out.endsWith('\n') ? '\n' : '') + r.error) : ''); if (!r.out && !r.error) out.textContent = '(ran with no output)'; if (r.error) out.closest('section')?.querySelector('.ed')?.mark(+(r.error.match(/line (\d+)/g)?.pop().slice(5) || 0)); };
 const busy = async (b, f) => { const t = b.textContent; b.disabled = true; b.textContent = worker ? 'Running…' : 'Starting Python…'; try { return await f(); } finally { b.disabled = false; b.textContent = t; } };
 
 // ---------- Claude, when the page may use it ----------
@@ -101,18 +103,23 @@ const sampleP = Promise.resolve(window.claude?.use?.('sample')).catch(() => null
 async function copy(text, btn, box) { const name = btn.textContent; let ok = true; try { await navigator.clipboard.writeText(text); } catch { ok = false; }
   if (ok) { btn.textContent = 'Copied. Paste it into any AI'; setTimeout(() => btn.textContent = name, 2500); box.replaceChildren(); return; }
   const ta = $('textarea', {className: 'plain', value: text, readOnly: true, ariaLabel: 'Text to copy'}); box.replaceChildren($('p', {}, 'Your browser blocked copying. Copy this text yourself:'), ta); ta.select(); }
-const question = (d, b, code, last) => `I am a beginner on day ${d.n} (${d.title}) of a Python course. Give me a hint, not the solution.\n\nTask:\n${b.text}\n\nMy code:\n${code}\n\nResult:\n${last.trim()}\n\nIn at most 70 words, say what is wrong or missing, then ask me one question or give one small hint. Do not write the corrected code.`;
 function checkKeys(b, text, msg) { let v; try { v = JSON.parse(text.trim()); } catch {} const o = Array.isArray(v) ? v[0] : v; const miss = o && typeof o === 'object' ? b.keys.filter(k => !(k in o)) : null;
   msg.className = 'msg ' + (miss && !miss.length ? 'ok' : 'no'); msg.textContent = !miss ? 'json.loads would fail: the reply is not pure JSON.' : miss.length ? 'Valid JSON, but these keys are missing: ' + miss.join(', ') : 'Valid JSON with every key. Your code could use this reply.'; }
-function askClaude(d, b, code, last) {
-  if (window.CLASS) { const box = $('div'), cp = $('button', {className: 'alt', onclick: () => copy(question(d, b, code(), last()), cp, box)}, 'Copy question for AI'); return [cp, box]; }
-  const btn = $('button', {className: 'alt', hidden: true}, 'Ask Claude for a nudge'), ans = $('div', {className: 'msg', role: 'status'});
-  sampleP.then(s => { if (s) btn.hidden = false; });
-  btn.onclick = async () => { const s = await sampleP; btn.disabled = true; ans.textContent = 'Thinking…';
-    try { await s(`You coach a beginner on day ${d.n} (${d.title}) of a Python course. Task:\n${b.text}\n\nTheir code:\n${code()}\n\nResult:\n${last()}\n\nIn at most 70 words, plain text: say what is wrong or missing and ask one question or give one small hint. Do not write the solution code.`, {onText: ({text}) => ans.textContent = text}); }
-    catch (e) { ans.textContent = e.code === 'rate_limited' ? 'Too many questions just now. Try the written hints.' : 'Claude is not available here. Use the written hints.'; }
-    btn.disabled = false; };
-  return [btn, ans]; }
+// What is on the screen now, in words: the task, what the person typed, and the last result.
+const about = (d, b, page) => { const typed = [...main.querySelectorAll('textarea:not([readonly]),input:not([type=checkbox]),select')].map(e => e.value).filter(v => v.trim()).join('\n'), res = [...main.querySelectorAll('.out,.msg,.tests .x')].filter(e => !e.hidden).map(e => e.textContent.trim()).filter(Boolean).join('\n').slice(-900);
+  return `${page.replace(/\*\*/g, '')}\n${b?.text || d.intro || ''}${b?.code && b.type !== 'run' ? '\n\n' + b.code.replace(/\[\[.*?\]\]/g, '____') : ''}${b?.lines ? '\n\nLines to put in order:\n' + b.mix.map(i => b.lines[i]).join('\n') : ''}${b?.pairs ? '\n\nTo match: ' + b.pairs.map(p => p[0]).join('; ') : ''}${b?.opts ? '\n\nChoices:\n' + b.opts.map(o => '- ' + o.t).join('\n') : ''}${typed ? `\n\nMy work so far:\n${typed}` : ''}${res ? `\n\nResult:\n${res}` : ''}`; };
+const who = d => `I am a beginner on ${d.practice ? 'a practice day' : `day ${d.n} (${d.title})`} of a Python course.`;
+function askButton(d, b, title) { const work = b && (b.key || b.type === 'run' || b.type === 'explain');
+  if (window.CLASS) { const box = $('div', {className: 'copied'}), cp = $('button', {type: 'button', onclick: () => { if (!box.isConnected) main.firstChild.append(box); copy(`${who(d)} ${work ? 'Give me a hint, not the solution.' : 'Explain this to me in simpler words, with one tiny example.'}\n\n${about(d, b, title)}\n\n${work ? 'In at most 70 words, say what is wrong or missing, then ask me one question or give one small hint. Do not write the corrected code.' : 'Use at most 100 words, then ask me one question to check that I understood.'}`, cp, box); }}, 'Copy question for AI'); return cp; }
+  const btn = $('button', {type: 'button', hidden: true, onclick: () => openAsk(d, b, title, work)}, 'Ask Claude'); sampleP.then(s => { if (s) btn.hidden = false; }); return btn; }
+function openAsk(d, b, title, work) { const box = byId('ask'), log = $('div', {className: 'talk', role: 'status'}), ta = $('textarea', {className: 'plain short', id: 'ask-q', rows: 2, placeholder: 'What is not clear?', ariaLabel: 'Your question'}), said = [];
+  const send = async q => { const s = await sampleP; if (!s || go.disabled) return; go.disabled = nudge.disabled = true; ta.value = ''; log.append($('p', {className: 'q'}, q)); const a = $('p', {}, 'Thinking…'); log.append(a); a.scrollIntoView({block: 'nearest'});
+    try { const {text} = await s(`You coach a beginner on ${d.practice ? 'a practice day' : `day ${d.n} (${d.title})`} of a Python course. This is on their screen:\n${about(d, b, title)}\n\n${said.length ? 'So far:\n' + said.join('\n') + '\n\n' : ''}They ask: ${q}\n\nAnswer in at most 90 words of plain text, in short everyday sentences. ${work ? 'This is an exercise: explain and give one small hint or question, but never write the solution code.' : 'Use a tiny example if it helps.'} Say plainly what is wrong if something is wrong.`, {onText: ({text}) => { a.textContent = text; a.scrollIntoView({block: 'nearest'}); }}); a.textContent = text ?? a.textContent; said.push('They: ' + q, 'You: ' + a.textContent); }
+    catch (e) { a.textContent = e.code === 'rate_limited' ? 'Too many questions just now. Try again in a minute.' : 'Claude is not available here.'; }
+    go.disabled = nudge.disabled = false; ta.focus(); };
+  const go = $('button', {type: 'submit', className: 'main'}, 'Ask'), nudge = $('button', {type: 'button', onclick: () => send(work ? 'Give me a nudge.' : 'Explain this in simpler words.')}, work ? 'Give me a nudge' : 'Explain it more simply');
+  const f = $('form', {}, $('h2', {}, 'Ask Claude'), log, ta, $('div', {className: 'acts'}, $('button', {type: 'button', onclick: () => box.close()}, 'Close'), nudge, go)); f.onsubmit = e => { e.preventDefault(); if (ta.value.trim()) send(ta.value.trim()); };
+  ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } }; box.replaceChildren(f); box.showModal(); ta.focus(); }
 
 // ---------- SQL ----------
 const DB = {shop: `create table customers(id integer primary key, name text, city text);
@@ -154,20 +161,19 @@ function terminal(id) { const log = $('div'), inp = $('input', {id, ariaLabel: '
   put(HELP); box.append(log, form); return $('div', {}, box, edit); }
 let ft; function saveFiles() { local(); if (store) { clearTimeout(ft); ft = setTimeout(() => store.doc('files').set({files: S.files}).catch(() => {}), 1200); } }
 { // the terminal drawer: drag its top edge to resize, or below MIN to close it
-  const drawer = document.getElementById('drawer'), b = document.getElementById('tbtn'), MIN = 130, top = () => innerHeight - 64;
+  const drawer = document.getElementById('drawer'), MIN = 130, top = () => innerHeight - 64;
   const size = h => { h = Math.round(Math.max(MIN, Math.min(top(), h))); document.documentElement.style.setProperty('--dh', h + 'px'); grip.setAttribute('aria-valuenow', Math.round(100 * h / innerHeight)); return h; };
   const keep = h => { S.termH = h; local(); };
-  const toggle = on => { if (on && !drawer.contains(grip)) drawer.append(grip, terminal('term')); drawer.hidden = !on; b.textContent = on ? 'Close terminal' : 'Terminal'; document.body.classList.toggle('open', on);
+  window.openTerm = () => toggle(drawer.hidden); const toggle = on => { if (on && !drawer.contains(grip)) drawer.append(grip, terminal('term')); drawer.hidden = !on; for (const e of document.querySelectorAll('.tb')) e.textContent = on ? 'Close terminal' : 'Terminal'; document.body.classList.toggle('open', on);
     if (on) { size(S.termH || innerHeight * .5); drawer.querySelector('input').focus({preventScroll: true}); } };
   const grip = $('div', {id: 'grip', tabIndex: 0, title: 'Drag to resize. Double-click for full height.'}); for (const [k, v] of Object.entries({role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Resize the terminal', 'aria-valuemin': 0, 'aria-valuemax': 100})) grip.setAttribute(k, v);
   let from = null, want = 0;
   grip.onpointerdown = e => { if (e.button) return; from = [e.clientY, drawer.offsetHeight]; want = from[1]; grip.setPointerCapture(e.pointerId); e.preventDefault(); };
   grip.onpointermove = e => { if (!from) return; want = from[1] + from[0] - e.clientY; size(want); drawer.classList.toggle('closing', want < MIN - 50); };
-  grip.onpointerup = grip.onpointercancel = e => { if (!from) return; const start = from[1]; from = null; drawer.classList.remove('closing'); if (e.type === 'pointerup' && want < MIN - 50) { size(start); toggle(false); b.focus(); } else if (want !== start) keep(size(want)); };
+  grip.onpointerup = grip.onpointercancel = e => { if (!from) return; const start = from[1]; from = null; drawer.classList.remove('closing'); if (e.type === 'pointerup' && want < MIN - 50) { size(start); toggle(false); } else if (want !== start) keep(size(want)); };
   grip.ondblclick = () => keep(size(drawer.offsetHeight < top() - 8 ? top() : innerHeight * .5));
   grip.onkeydown = e => { const d = {ArrowUp: 40, ArrowDown: -40, Home: 9999, End: -9999}[e.key]; if (d) { e.preventDefault(); keep(size(drawer.offsetHeight + d)); } };
-  addEventListener('resize', () => { if (!drawer.hidden) size(S.termH || innerHeight * .5); });
-  b.onclick = () => toggle(drawer.hidden); }
+  addEventListener('resize', () => { if (!drawer.hidden) size(S.termH || innerHeight * .5); }); }
 
 // ---------- optional help for coding exercises ----------
 // Blanks one or two tokens in each line the learner has to write. Any filling that passes the checks counts.
@@ -187,18 +193,18 @@ function gapBox(b, c) { const {parts, words} = gaps(b), ins = [], pre = $('pre')
   go.onclick = () => busy(go, async () => { if (ins.some(e => !e.value.trim())) { msg.className = 'msg no'; msg.textContent = 'Fill every gap first.'; return; }
     const r = await py({code: parts.map((p, i) => p + (ins[i]?.value ?? '')).join(''), tests: b.tests, files: b.files, typed: b.typed}); show(out, r); const ok = r.ok && r.tests.every(t => t[1]);
     ins.forEach((e, i) => e.className = 'gap ' + (ok || e.value.trim() === words[i] ? 'good' : 'bad'));
-    msg.className = 'msg ' + (ok ? 'ok' : 'no'); msg.textContent = ok ? 'That works. Now cover it up and write it in the editor from memory. That is the step that makes it stick.' : 'Not yet. Look at the red gaps and at the checks above.'; if (ok) c.win(2); });
+    msg.className = 'msg ' + (ok ? 'ok' : 'no'); msg.textContent = ok ? 'That works. Now cover it up and write it in the editor from memory. That is the step that makes it stick.' : 'Not yet. Look at the marked gaps.'; if (ok) c.win(2); });
   return [$('p', {}, 'The program is here with holes in it. Tap a word to put it into the next gap, or type.'), bank, pre, $('div', {className: 'row'}, go), msg, out]; }
 function help(b, c, ed, aid) { const btns = []; let open = ''; const weak = shaky();
-  const show = k => { open = open === k ? '' : k; aid.replaceChildren(...(open === 'plan' ? planBox() : open === 'gaps' ? gapBox(b, c) : [])); };
-  const planBox = () => [$('p', {}, 'Turn one comment into code, run it, then do the next one.'), $('pre', {innerHTML: `<code>${hi(b.plan)}</code>`}), $('div', {className: 'row'}, $('button', {className: 'alt', onclick: e => { if (ed.value.trim() !== b.start.trim() && e.target.dataset.sure !== '1') { e.target.dataset.sure = '1'; e.target.textContent = 'This replaces your code. Click again'; return; } ed.value = b.plan; e.target.textContent = 'It is in the editor'; }}, 'Put it in the editor'))];
+  const show = k => { open = open === k ? '' : k; aid.replaceChildren(...(open === 'plan' ? planBox() : open === 'gaps' ? gapBox(b, c) : [])); if (open) aid.append($('div', {className: 'row'}, $('button', {className: 'alt', onclick: () => show(open)}, 'Back to the editor'))); };
+  const planBox = () => [$('p', {}, 'Turn one comment into code, run it, then do the next one.'), $('pre', {innerHTML: `<code>${hi(b.plan)}</code>`}), $('div', {className: 'row'}, $('button', {className: 'alt', onclick: e => { if (ed.value.trim() !== b.start.trim() && e.target.dataset.sure !== '1') { e.target.dataset.sure = '1'; e.target.textContent = 'This replaces your code. Click again'; return; } ed.value = b.plan; show('plan'); }}, 'Put it in the editor'))];
   if (b.plan) btns.push($('button', {className: 'alt', onclick: () => show('plan')}, 'Show the plan'));
   if (b.tests?.length && gaps(b).words.length > 2) btns.push($('button', {className: 'alt', onclick: () => show('gaps')}, 'Fill the gaps'));
-  if (b.plan && !c.done && weak.length) { show('plan'); aid.prepend($('p', {className: 'kind'}, `Open because of your last test (${weak[0].name}). Close it when you want to try alone.`)); }
+  if (b.plan && !c.done && weak.length) { show('plan'); aid.prepend($('p', {className: 'kind'}, `Open because of your last test (${weak[0].name}). Go back to the editor when you want to try alone.`)); }
   return btns; }
 
 // ---------- blocks ----------
-const NAMES = {tip: 'Tips and tricks', explain: 'In your own words', sql: 'Query it', run: 'Run it', predict: 'Predict', quiz: 'Quick check', order: 'Put it in order', fill: 'Fill the gaps', code: 'Write code', trace: 'Trace it', match: 'Match up', widget: 'Play with it', term: 'Practice terminal', prompt: 'Try a real prompt', do: 'On your own computer (optional)'};
+const NAMES = {text: 'Read', plan: 'Plan', walk: 'Watch it run', tip: 'Tips and tricks', explain: 'In your own words', sql: 'Query it', run: 'Run it', predict: 'Predict', quiz: 'Quick check', order: 'Put it in order', fill: 'Fill the gaps', code: 'Write code', trace: 'Trace it', match: 'Match up', widget: 'Play with it', term: 'Practice terminal', prompt: 'Try a real prompt', do: 'On your own computer (optional)'};
 const B = {
   text: (d, b) => [prose(b.text)],
   tip: (d, b) => [prose(b.text)],
@@ -220,19 +226,19 @@ const B = {
       if (ok) { els.forEach(e => e.disabled = true); if (!quiet) c.win(); b.after?.(); } };
     b.opts.forEach((o, i) => els.push($('button', {className: b.pred ? 'mono' : '', onclick: () => pick(i), innerHTML: b.pred ? esc(o.t) : inl(o.t)})));
     const r = [prose(b.text), b.code && $('pre', {innerHTML: `<code>${hi(b.code)}</code>`}), $('div', {className: 'opts'}, els), msg];
-    if (c.done) pick(b.opts.findIndex(o => o.ok), true); return r; },
+    c.answer = () => pick(b.opts.findIndex(o => o.ok)); if (c.done) pick(b.opts.findIndex(o => o.ok), true); return r; },
   predict(d, b, c) { const out = $('pre', {className: 'out'}), go = $('button', {className: 'alt', hidden: !c.done}, 'Run it to see');
     go.onclick = () => busy(go, async () => show(out, await py({code: b.code, files: b.files})));
     return [...B.quiz(d, {...b, after: () => go.hidden = false}, c), $('div', {className: 'row'}, go), out]; },
   order(d, b, c) { const pool = $('div', {className: 'lines'}), ans = $('div', {className: 'lines'}), msg = $('p', {className: 'msg', role: 'status'}), out = $('pre', {className: 'out'});
     ans.dataset.e = 'Tap lines below to build the program here'; pool.dataset.e = 'All lines used';
     const mk = t => { const e = $('button', {type: 'button', textContent: t}); e.onclick = () => (e.parentNode === pool ? ans : pool).append(e); return e; };
-    const L = b.lines; if (c.done) L.forEach(t => ans.append(mk(t))); else b.mix.forEach(i => pool.append(mk(L[i])));
+    const L = b.lines; c.answer = () => { pool.replaceChildren(); ans.replaceChildren(...L.map(mk)); }; if (c.done) L.forEach(t => ans.append(mk(t))); else b.mix.forEach(i => pool.append(mk(L[i])));
     const go = $('button', {'data-run': 1}, 'Check');
     go.onclick = () => busy(go, async () => { const got = [...ans.children].map(e => e.textContent), same = got.join('\n') === L.join('\n');
       if (got.length < L.length) { msg.className = 'msg no'; msg.textContent = `${L.length - got.length} lines are still unused.`; return; }
-      const r = await py({code: got.join('\n')}); show(out, r); const ok = same || (r.ok && r.out === (await py({code: L.join('\n')})).out);
-      msg.className = 'msg ' + (ok ? 'ok' : 'no'); msg.textContent = ok ? 'That is it.' : r.ok ? 'It runs, but the output is not what the goal asks for.' : 'Python cannot run that order yet. Read the error, then move a line.'; if (ok) c.win(); else c.miss?.(got.join('\n')); });
+      const r = await py({code: got.join('\n')}); show(out, r); ans.classList.remove('right'); const ok = same || (r.ok && r.out === (await py({code: L.join('\n')})).out);
+      msg.className = 'msg ' + (ok ? 'ok' : 'no'); msg.textContent = ok ? 'That is it.' : r.ok ? 'It runs, but the output is not what the goal asks for.' : 'Python cannot run that order yet. Read the error, then move a line.'; ans.classList.toggle('right', ok); if (ok) c.win(); else c.miss?.(got.join('\n')); });
     return [prose(b.text), ans, pool, $('div', {className: 'row'}, go, $('button', {className: 'alt', onclick: () => { ans.replaceChildren(); pool.replaceChildren(...b.mix.map(i => mk(L[i]))); }}, 'Start again')), msg, out]; },
   fill(d, b, c) { const parts = b.code.split(/\[\[(.*?)\]\]/), ins = [], pre = $('pre'), msg = $('p', {className: 'msg', role: 'status'}), out = $('pre', {className: 'out'});
     parts.forEach((p, i) => { if (i % 2) { const a = p.split('||')[0], e = $('input', {className: 'gap', id: `${c.id}-${i}`, value: c.done ? a : '', ariaLabel: 'Gap ' + (i + 1) / 2, autocapitalize: 'off', spellcheck: false}); e.style.width = Math.max(5, a.length + 3) + 'ch'; e.setAttribute('autocomplete', 'off'); ins.push([e, p.split('||')]); pre.append(e); } else pre.append($('span', {innerHTML: hi(p)})); });
@@ -241,31 +247,32 @@ const B = {
       const r = await py({code: make(j => ins[j][0].value || '___'), files: b.files}); show(out, r); let ok = ins.every(eq);
       if (!ok && r.ok && ins.every(([e]) => e.value.trim())) ok = r.out === (await py({code: make(j => ins[j][1][0]), files: b.files})).out;
       ins.forEach(x => { x[0].classList.toggle('good', ok || eq(x)); x[0].classList.toggle('bad', !ok && !eq(x)); });
-      msg.className = 'msg ' + (ok ? 'ok' : 'no'); msg.textContent = ok ? 'All gaps right.' : 'Check the gaps marked in red.'; if (ok) c.win(); else c.miss?.(make(j => ins[j][0].value)); });
+      msg.className = 'msg ' + (ok ? 'ok' : 'no'); msg.textContent = ok ? 'All gaps right.' : 'Check the marked gaps.'; if (ok) c.win(); else c.miss?.(make(j => ins[j][0].value)); });
+    c.answer = () => ins.forEach(([e, a]) => e.value = a[0]);
     ins.forEach(([e]) => e.addEventListener('keydown', k => k.key === 'Enter' && go.click()));
     return [prose(b.text), pre, $('div', {className: 'row'}, go), msg, out]; },
   code(d, b, c) { let last = 'not run yet', shown = 0; const out = $('pre', {className: 'out'}), ed = editor(c.id, c.get() ?? b.start, c.set), go = $('button', {'data-run': 1}, 'Run and check');
-    const list = $('ul', {className: 'tests'}, b.tests.map(t => $('li', {className: c.done ? 'y' : ''}, t[0]))), hints = $('ol'), msg = $('p', {className: 'msg', role: 'status'});
+    const list = $('ul', {className: 'tests'}, b.tests.map(t => $('li', {className: c.done ? 'y' : ''}, t[0]))), hints = $('ol', {className: 'hints'}), msg = $('p', {className: 'msg', role: 'status'});
     go.onclick = () => busy(go, async () => { const r = await py({code: ed.value, tests: b.tests, files: b.files, typed: b.typed, ask: asker(out)}); show(out, r); last = (r.out || '').slice(-800) + '\n' + (r.error || '') + '\n' + r.tests.filter(t => !t[1]).map(t => 'Failed: ' + t[0] + ' ' + t[2]).join('\n');
       [...list.children].forEach((li, i) => { const t = r.tests[i]; li.className = t ? t[1] ? 'y' : 'x' : ''; li.replaceChildren(b.tests[i][0], t && !t[1] && t[2] ? $('small', {}, t[2]) : ''); });
       const n = r.tests.filter(t => t[1]).length, ok = r.ok && n === b.tests.length; msg.className = 'msg ' + (ok ? 'ok' : 'no');
-      msg.textContent = ok ? 'Every check passes.' : r.ok ? `${n} of ${b.tests.length} checks pass.` : 'It stopped with an error. Read the last line first.'; if (ok) { c.win(); sol.hidden = false; } else c.miss?.(ed.value); });
+      msg.textContent = ok ? 'Every check passes.' : r.ok ? `${n} of ${b.tests.length} checks pass. Next: ${b.tests[r.tests.findIndex(t => !t[1])]?.[0] || ''}${/[.?!]$/.test(b.tests[r.tests.findIndex(t => !t[1])]?.[0]) ? '' : '.'} ${r.tests.find(t => !t[1])?.[2] || ''}` : 'It stopped with an error. Read the last line first.'; if (ok) { c.win(); sol.hidden = false; } else c.miss?.(ed.value); });
     const sol = $('button', {className: 'alt', hidden: !c.done && b.hints.length > 0, onclick: () => { if (!confirmed) { confirmed = true; sol.textContent = 'Really show it? Click again'; return; } solBox.hidden = !solBox.hidden; sol.textContent = solBox.hidden ? 'Show one solution' : 'Hide the solution'; }}, 'Show one solution');
-    let confirmed = c.done; const solBox = $('pre', {hidden: true, innerHTML: `<code>${hi(b.solution)}</code>`});
+    let confirmed = c.done; c.answer = () => sol.hidden = false; const solBox = $('pre', {hidden: true, className: 'sol', innerHTML: `<code>${hi(b.solution)}</code>`});
     const hint = $('button', {className: 'alt', hidden: !b.hints.length, onclick: () => { hints.append($('li', {innerHTML: inl(b.hints[shown++])})); if (shown >= b.hints.length) { hint.hidden = true; sol.hidden = false; } }}, 'Hint');
     if (c.test) { const just = $('button', {className: 'alt', onclick: () => busy(just, async () => show(out, await py({code: ed.value, files: b.files, typed: b.typed, ask: asker(out)})))}, 'Only run it'); return [prose(b.text), ed.el, list, $('div', {className: 'row'}, go, just), msg, out]; }
-    const [ask, ans] = askClaude(d, b, () => ed.value, () => last), aid = $('div'), H = help(b, c, ed, aid);
-    return [prose(b.text), ed.el, list, $('div', {className: 'row'}, go, H, hint, ask, sol, $('button', {className: 'alt', onclick: () => ed.value = b.start}, 'Reset')), msg, out, aid, hints, ans, solBox]; },
+    const aid = $('div', {className: 'aid'}), H = help(b, c, ed, aid), checks = $('button', {className: 'alt', onclick: () => { list.hidden = !list.hidden; checks.textContent = list.hidden ? 'Checks' : 'Hide checks'; }}, 'Checks'); list.hidden = true;
+    return [prose(b.text), ed.el, list, $('div', {className: 'row'}, go, hint, H, checks, sol, $('button', {className: 'alt', onclick: () => ed.value = b.start}, 'Reset')), msg, out, aid, hints, solBox]; },
   trace(d, b, c) { const ins = [], msg = $('p', {className: 'msg', role: 'status'});
     const t = $('table', {}, $('tr', {}, b.cols.map(x => $('th', {}, x))), b.rows.map((r, i) => $('tr', {}, r.map((v, j) => { const m = v.match(/^\[(.*)\]$/); if (!m) return $('td', {}, v);
       const e = $('input', {id: `${c.id}-${i}-${j}`, value: c.done ? m[1] : '', ariaLabel: `${b.cols[j]}, row ${i + 1}`}); e.setAttribute('autocomplete', 'off'); ins.push([e, m[1]]); return $('td', {}, e); }))));
     const norm = s => s.trim().toLowerCase().replace(/["'\s]/g, '');
     const go = $('button', {}, 'Check'); go.onclick = () => { let bad = 0; ins.forEach(([e, a]) => { const ok = norm(e.value) === norm(a); e.className = ok ? 'good' : 'bad'; bad += !ok; });
-      msg.className = 'msg ' + (bad ? 'no' : 'ok'); msg.innerHTML = bad ? `${bad} to fix. Go line by line and write only what changed.` : `Right. <span class="why">${inl(b.why || '')}</span>`; if (!bad) c.win(); };
+      msg.className = 'msg ' + (bad ? 'no' : 'ok'); msg.innerHTML = bad ? `${bad} to fix. Go line by line and write only what changed.` : `Right. <span class="why">${inl(b.why || '')}</span>`; if (!bad) c.win(); else c.miss?.(); }; c.answer = () => ins.forEach(([e, a]) => e.value = a);
     return [prose(b.text), b.code && $('pre', {innerHTML: `<code>${hi(b.code)}</code>`}), $('div', {className: 'scroll'}, t), $('div', {className: 'row'}, go), msg]; },
   match(d, b, c) { const msg = $('p', {className: 'msg', role: 'status'}), sel = [], right = b.mix.map(i => b.pairs[i][1]);
     const g = $('div', {className: 'pairs'}, b.pairs.flatMap(([l, r], i) => { const s = $('select', {id: `${c.id}-${i}`, ariaLabel: 'Match for ' + l}, $('option', {value: ''}, 'Choose…'), right.map(x => $('option', {value: x}, x.replace(/`/g, '')))); if (c.done) s.value = r; sel.push([s, r]); return [$('div', {innerHTML: inl(l)}), s]; }));
-    const go = $('button', {}, 'Check'); go.onclick = () => { const bad = sel.filter(([s, r]) => { const w = s.value !== r; s.style.borderColor = w ? 'var(--no)' : 'var(--ok)'; return w; }).length; msg.className = 'msg ' + (bad ? 'no' : 'ok'); msg.textContent = bad ? `${bad} of ${sel.length} not matched yet.` : 'All matched.'; if (!bad) c.win(); };
+    const go = $('button', {}, 'Check'); go.onclick = () => { const bad = sel.filter(([s, r]) => { const w = s.value !== r; s.className = w ? 'bad' : 'good'; return w; }).length; msg.className = 'msg ' + (bad ? 'no' : 'ok'); msg.textContent = bad ? `${bad} of ${sel.length} not matched yet.` : 'All matched.'; if (!bad) c.win(); else c.miss?.(); }; c.answer = () => sel.forEach(([s, r]) => s.value = r);
     return [prose(b.text), g, $('div', {className: 'row'}, go), msg]; },
   term(d, b, c) { let i = 0; const log = $('div'), goal = $('div', {className: 'goal'}), inp = $('input', {id: c.id, ariaLabel: 'Command', autocapitalize: 'off', spellcheck: false}), msg = $('p', {className: 'msg', role: 'status'}); inp.setAttribute('autocomplete', 'off');
     const f = $('form', {}, '>', inp, $('button', {className: 'go'}, 'Enter')); let miss = 0;
@@ -283,12 +290,19 @@ const B = {
       catch (e) { out.textContent = ''; msg.className = 'msg no'; msg.textContent = 'No reply: ' + (e.message || e.code || 'try again later'); } go.disabled = false; };
     return [prose(b.text), ta, $('div', {className: 'row'}, go), out, msg]; },
   sql(d, b, c) { const out = $('div', {className: 'scroll'}), ed = editor(c.id, c.get() ?? (b.start || ''), c.set, 'SQL query'), go = $('button', {'data-run': 1}, 'Run query'), msg = $('p', {className: 'msg', role: 'status'});
-    const sol = $('pre', {hidden: true}, b.solution), sb = $('button', {className: 'alt', onclick: () => sol.hidden = !sol.hidden}, 'Show one answer');
-    const hints = $('ul'), hb = $('button', {className: 'alt', hidden: !b.hints?.length, onclick: () => { hints.replaceChildren(...b.hints.map(h => $('li', {innerHTML: inl(h)}))); hb.hidden = true; }}, 'Hint');
+    c.answer = () => sb.hidden = false; const sol = $('pre', {hidden: true, className: 'sol'}, b.solution), sb = $('button', {className: 'alt', hidden: !c.done, onclick: () => sol.hidden = !sol.hidden}, 'Show one answer');
+    const hints = $('ul', {className: 'hints all'}), hb = $('button', {className: 'alt', hidden: !b.hints?.length, onclick: () => { hints.replaceChildren(...b.hints.map(h => $('li', {innerHTML: inl(h)}))); hb.hidden = true; }}, 'Hint');
     go.onclick = () => busy(go, async () => { const r = await SQL(b.db, ed.value), w = await SQL(b.db, b.solution); sqlTable(out, r); const ok = !r.error && JSON.stringify(r.rows) === JSON.stringify(w.rows);
       msg.className = 'msg ' + (ok ? 'ok' : 'no'); msg.textContent = ok ? 'That answers the question.' : r.error ? 'The database refused it. Read the message.' : `Not yet. The answer has ${w.rows.length} row${w.rows.length === 1 ? '' : 's'} and ${w.cols.length} column${w.cols.length === 1 ? '' : 's'}, in a set order if the question gives one.`; if (ok) c.win(); else c.miss?.(ed.value); });
     return [prose(b.text), ed.el, $('div', {className: 'row'}, go, !c.test && hb, !c.test && sb), msg, hints, out, sol].filter(Boolean); },
   widget(d, b) { const w = $('div', {className: 'w'}); try { window.WIDGETS[b.name](w, b.opt || {}, $); } catch (e) { w.textContent = 'This part could not load.'; } return [prose(b.text), w]; },
+  plan(d, b, c) { const ta = $('textarea', {className: 'plain', id: c.id, value: c.get() || '', ariaLabel: 'Your plan', oninput: () => c.set(ta.value)}), msg = $('p', {className: 'msg', role: 'status'}), wrap = $('div', {className: 'planw'}, ta), after = $('p', {hidden: true, innerHTML: inl(b.after || 'Your words can be different. Check two things: is every part covered, and are the steps in the right order?')});
+    const open = () => { wrap.classList.add('two'); wrap.append($('div', {}, $('p', {}, $('strong', {}, 'One good plan')), $('ol', {}, b.steps.map(t => $('li', {innerHTML: inl(t)}))))); after.hidden = false; msg.textContent = ''; };
+    if (c.done) open(); const go = $('button', {onclick: () => { if (ta.value.split('\n').filter(l => l.trim()).length < Math.min(3, b.steps.length)) { msg.className = 'msg no'; msg.textContent = 'Write at least three steps first. A rough try is fine.'; return; } open(); c.win(); }}, 'Compare with a good plan');
+    return [prose(b.text), wrap, $('div', {className: 'row'}, go), after, msg]; },
+  walk(d, b, c) { let i = 0; const L = b.code.split('\n'), seen = $('table', {className: 'vars'}), out = $('pre', {className: 'out'}), msg = $('p', {className: 'said', role: 'status'}, 'Nothing has run yet.'), code = $('ol', {className: 'walk'}, L.map(l => $('li', {innerHTML: hi(l) || ' '}))), first = b.steps.some(s => s.vars.length);
+    const go = $('button', {onclick: () => { if (i >= b.steps.length) { i = 0; out.textContent = ''; } const s = b.steps[i++]; [...code.children].forEach((l, j) => l.className = j === s.line - 1 ? 'on' : ''); if (s.out) out.textContent += s.out + '\n'; msg.innerHTML = inl(s.say); if (first) seen.replaceChildren($('tr', {}, s.vars.map(v => $('th', {}, v[0]))), $('tr', {}, s.vars.map(v => $('td', {}, v[1])))); go.textContent = i < b.steps.length ? 'Next step' : 'Watch it again'; if (i === b.steps.length) c.win(); }}, 'Next step');
+    return [prose(b.text), code, first && seen, $('div', {className: 'row'}, go), msg, out].filter(Boolean); },
   do(d, b, c) { const g = JSON.parse(c.get() || '{}'); return [prose(b.text), $('ul', {className: 'ticks'}, b.items.map((t, i) => $('li', {}, $('label', {}, $('input', {type: 'checkbox', id: `${c.id}-${i}`, checked: !!g[i], onchange: e => { g[i] = e.target.checked; c.set(JSON.stringify(g)); }}), $('span', {innerHTML: inl(t)})))))]; }
 };
 
@@ -316,45 +330,65 @@ function makeTest() { const {fresh} = due(), lv = levels(), n = (S.tests || []).
 const answerText = b => b.opts ? b.opts.find(o => o.ok).t : b.type === 'fill' ? b.code.replace(/\[\[(.*?)\]\]/g, (_, x) => x.split('||')[0].trim()) : b.type === 'order' ? b.lines.join('\n') : b.solution;
 const isCode = b => b.type !== 'quiz';
 const answerEl = (b, t) => isCode(b) ? $('pre', {innerHTML: `<code>${hi(t)}</code>`}) : $('p', {innerHTML: inl(t)});
-const page = (title, intro, ...kids) => { roSnake?.disconnect(); main.replaceChildren($('div', {className: 'lhead'}, $('div', {className: 'in'}, $('h1', {}, title), $('div', {innerHTML: md(intro)}))), $('div', {className: 'lesson'}, kids.flat().filter(Boolean))); };
+// ---------- one screen: a top row, one column, a bottom row with one main button ----------
+const link = (href, t, cls = '') => $('a', {href, className: 'link ' + cls}, t);
+const act = (t, f) => $('button', {type: 'button', onclick: f}, t);
+const bars = (n, cls) => $('div', {className: 'bars', ariaHidden: 'true'}, Array.from({length: n}, (_, i) => $('i', {className: cls(i)})));
+// Long lines of code get a slightly smaller letter, so that they fit without scrolling sideways.
+function squeeze(e) { e.style.removeProperty('--fs'); const x = e.className === 'ed' ? e.querySelector('.z') : e, full = e.className === 'ed' ? 18 : 17, w = e.className === 'ed' ? e.clientWidth - 52 : e.clientWidth; if (x.scrollWidth > w && w > 0) e.style.setProperty('--fs', Math.max(14, Math.floor(full * w / x.scrollWidth * 10) / 10 - .1) + 'px'); }
+// o: exit, mid, label, title, kids, back, acts, main (elements for the right end), cls, id
+function view(o) { const sec = $('section', {id: o.id || '', className: 'scr ' + (o.cls || '')}, o.title && $('h1', {tabIndex: -1, innerHTML: inl(o.title)}), (o.kids || []).flat().filter(Boolean));
+  topBar.replaceChildren($('div', {className: 'left'}, link(o.exit || '#start', 'Exit'), o.term && $('button', {type: 'button', className: 'tb', onclick: () => window.openTerm()}, byId('drawer').hidden ? 'Terminal' : 'Close terminal')), o.mid || $('span'), $('span', {className: 'label'}, o.label || ''));
+  main.className = 'col'; main.replaceChildren(sec); const acts = (o.acts || []).filter(Boolean);
+  foot.replaceChildren(...[acts.length && $('div', {className: 'acts'}, acts), $('div', {className: 'end'}, o.back && act('Back', o.back), $('span', {className: 'gapp'}), o.side, o.main)].filter(Boolean)); foot.hidden = !acts.length && !o.main && !o.back && !o.side;
+  sec.querySelectorAll('pre:not(.out,.ed pre),.walk,.ed').forEach(squeeze);
+  main.scrollTop = 0; sec.querySelector('h1')?.focus({preventScroll: true}); return sec; }
+const page = (title, intro, ...kids) => view({title, label: '', kids: [intro && prose(intro), ...kids.flat()], cls: 'long'});
+// Takes what a block drew apart: its main button and its other actions go to the bottom row.
+function pull(els) { els = els.filter(Boolean); const i = els.findIndex(e => e.classList?.contains('row')); let go = null; const acts = [];
+  if (i >= 0) for (const b of [...els.splice(i, 1)[0].children]) if (!go && b.tagName === 'BUTTON' && !b.classList.contains('alt')) go = b; else { b.classList.remove('alt'); acts.push(b); }
+  const t = els.find(e => e.classList?.contains('term')); if (t && !go) { const f = t.querySelector('form'); f.lastChild.hidden = true; go = $('button', {type: 'button', onclick: () => f.requestSubmit()}, 'Enter'); }
+  if (go) { go.id = 'go'; go.className = 'main'; }
+  const o = els.findIndex(e => e.classList?.contains('out')), m = els.findIndex(e => e.classList?.contains('msg')); if (o > m && m >= 0) els.splice(m, 0, els.splice(o, 1)[0]);
+  if (els[0]?.tagName === 'DIV' && !els[0].className) { els[0].className = 'task'; if (!els[0].childNodes.length) els.shift(); }
+  return {els, go, acts}; }
 const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1);
-function testPage() { const where = document.getElementById('where'); where.textContent = 'Weekly test';
+function testPage() {
   if (!S.cur) { const {fresh, first, ready, wait} = due();
-    if (!fresh.length) return page('Weekly test', S.tests?.length ? 'You have been tested on everything you have finished. Do the next lesson, then come back.' : 'Finish day 1 first. Then there is something to test.', $('section', {}, $('a', {className: 'btn', href: '#start'}, 'All 50 days')));
-    const t = makeTest(), names = [...new Set(t.items.map(x => topicOf(x.id)))].map(x => x.name), again = names.filter(n => [...levels()].some(([k]) => k.name === n));
-    return page(first ? 'Check-up' : 'Weekly test', `${t.items.length} questions, about ${Math.round(t.items.length * 1.7 / 5) * 5} minutes. It finds the topics that need more work, and then builds a practice day for exactly those.${ready ? '' : ` It is due after ${wait} more finished day${wait > 1 ? 's' : ''}, but you can take it now.`}`,
-      $('section', {}, $('h2', {}, 'What it covers'), $('ul', {}, names.map(n => $('li', {}, n + (again.includes(n) ? ' (again, so that you keep it)' : ''))))),
-      $('section', {}, $('h2', {}, 'How it works'), prose('- There are no hints, and your first answer counts. Gaps and order questions give you 2 tries, code gives you 3.\n- **Do not look things up and do not guess.** If you do not know, press "I do not know this yet". That is a useful answer: it puts the topic into your practice.\n- You see the right answer after each question. You can stop and go on later.'), $('button', {className: 'btn go', onclick: () => { S.cur = {...t, start: Date.now()}; saveTests(); route(); scrollTo(0, 0); }}, 'Start'))); }
+    if (!fresh.length) return view({title: 'Weekly test', label: 'Test', kids: [$('p', {}, S.tests?.length ? 'You have been tested on everything you have finished. Do the next lesson, then come back.' : 'Finish day 1 first. Then there is something to test.')], main: $('a', {className: 'main', href: '#start'}, 'Go to the next lesson')});
+    const t = makeTest(), names = [...new Set(t.items.map(x => topicOf(x.id)))].map(x => x.name), again = names.filter(n => [...levels()].some(([k]) => k.name === n)), title = first ? 'Check-up' : 'Weekly test';
+    const go = $('button', {className: 'main', id: 'go', onclick: () => { S.cur = {...t, start: Date.now()}; saveTests(); route(); }}, 'Start');
+    const covers = () => view({title: 'What it covers', label: 'Test', kids: [$('ul', {className: 'names'}, names.map(n => $('li', {}, n + (again.includes(n) ? ' (again, so that you keep it)' : ''))))], back: testPage, main: go});
+    return view({title, label: 'Test', kids: [$('p', {}, `${t.items.length} questions, about ${Math.round(t.items.length * 1.7 / 5) * 5} minutes. It finds the topics that need more work, and then builds a practice day for exactly those.${ready ? '' : ` It is due after ${wait} more finished day${wait > 1 ? 's' : ''}, but you can take it now.`}`),
+      prose('- There are no hints, and your first answer counts. Gaps and order questions give you 2 tries, code gives you 3.\n- **Do not look things up and do not guess.** If you do not know, press "I do not know this yet". That is a useful answer: it puts the topic into your practice.\n- You see the right answer after each question. You can stop and go on later.')], acts: [act('What it covers', covers)], main: go}); }
   const cur = S.cur; cur.items = cur.items.filter(x => itemOf(x.id)); const i = cur.items.findIndex(x => x.ok === undefined); if (i < 0) return finishTest();
-  const it = cur.items[i], t = topicOf(it.id), b = itemOf(it.id), tries = {fill: 2, order: 2, code: 3, sql: 3}[b.type] || 1; let left = tries; where.textContent = `Weekly test, question ${i + 1} of ${cur.items.length}`;
-  const sec = $('section', {id: 's-test'}), after = $('div', {className: 'after', role: 'status'}), skip = $('button', {className: 'alt', onclick: () => settle(false, '', true)}, 'I do not know this yet');
-  const settle = (ok, mine, skipped) => { if (it.ok !== undefined) return; it.ok = ok; if (!ok) { it.mine = (mine || '').slice(0, 1500); if (skipped) it.skip = 1; } saveTests(); skip.remove(); body.inert = true;
-    after.replaceChildren(...[$('h3', {className: ok ? 'good' : 'bad'}, ok ? 'Right' : skipped ? 'Good to know. This is how it works:' : 'Not right yet. This is how it works:'), !ok && answerEl(b, answerText(b)), b.why && $('p', {innerHTML: inl(b.why)}), $('div', {className: 'row'}, $('button', {className: 'btn go', id: 'next', onclick: () => { route(); scrollTo(0, 0); }}, i + 1 < cur.items.length ? 'Next question' : 'See the result'))].filter(Boolean)); document.getElementById('next').focus({preventScroll: true}); };
+  const it = cur.items[i], t = topicOf(it.id), b = itemOf(it.id), tries = {fill: 2, order: 2, code: 3, sql: 3}[b.type] || 1; let left = tries;
+  const after = $('div', {className: 'after', role: 'status'}), skip = act('I do not know this yet', () => settle(false, '', true)), tally = $('span', {}, tries > 1 ? `${tries} tries` : '');
+  const settle = (ok, mine, skipped) => { if (it.ok !== undefined) return; it.ok = ok; if (!ok) { it.mine = (mine || '').slice(0, 1500); if (skipped) it.skip = 1; } saveTests(); body.inert = true; body.classList.add('past');
+    after.replaceChildren(...[$('h3', {className: ok ? 'good' : 'bad'}, ok ? 'Right' : skipped ? 'Good to know. This is how it works:' : 'Not right yet. This is how it works:'), !ok && answerEl(b, answerText(b)), b.why && $('p', {innerHTML: inl(b.why)})].filter(Boolean));
+    const nx = $('button', {className: 'main', id: 'next', onclick: () => route()}, i + 1 < cur.items.length ? 'Next question' : 'See the result'); foot.replaceChildren($('div', {className: 'end'}, $('span', {className: 'gapp'}), nx)); nx.focus({preventScroll: true}); after.scrollIntoView({block: 'nearest'}); };
   const c = {id: 'test', test: true, done: false, get: () => undefined, set: () => {}, win: () => settle(true), miss: mine => { left--; if (left < 1) settle(false, mine); else tally.textContent = `${left} ${left > 1 ? 'tries' : 'try'} left`; }};
-  const tally = $('span', {className: 'msg'}, tries > 1 ? `${tries} tries` : ''), body = $('div', {}, B[b.type]({n: 'test'}, b.type === 'predict' ? {...b, type: 'quiz'} : b, c).slice(0, b.type === 'predict' ? -2 : undefined).filter(Boolean));
-  sec.append($('p', {className: 'kind'}, `${i + 1} of ${cur.items.length}: ${NAMES[b.type]}`), b.title && $('h2', {innerHTML: inl(b.title)}), body, $('div', {className: 'row'}, skip, tally), after);
-  main.replaceChildren($('div', {className: 'bar'}, $('i', {style: `width:${100 * i / cur.items.length}%`})), $('div', {className: 'lesson'}, sec)); if (!worker) boot(); }
+  const {els, go, acts} = pull(B[b.type]({n: 'test'}, b.type === 'predict' ? {...b, type: 'quiz'} : b, c).slice(0, b.type === 'predict' ? -2 : undefined)), body = $('div', {className: 'body'}, els);
+  view({id: 's-test', title: b.title || NAMES[b.type], label: `Test, ${i + 1} of ${cur.items.length}`, mid: bars(cur.items.length, j => j === i ? 'now' : j < i ? 'y' : ''), kids: [body, after], acts, side: $('div', {className: 'acts'}, tally, skip), main: go}); if (!worker) boot(); }
 function finishTest() { const c = S.cur; (S.tests ??= []).push({at: Date.now(), days: c.days, items: c.items}); S.cur = null; saveTests(); location.hash = '#result-' + S.tests.length; }
 const focus = test => grade(test).filter(g => g.level !== 'strong').slice(0, 3);
-function resultPage(n) { const test = S.tests?.[n - 1]; if (!test) return testPage(); document.getElementById('where').textContent = 'Test result'; const G = grade(test), F = focus(test), right = test.items.filter(x => x.ok).length, more = G.filter(g => g.level !== 'strong').length - F.length;
-  const intro = `${right} of ${test.items.length} right. ` + (F.length ? `Work on ${list(F.map(g => '**' + g.t.name + '**'))} next.` : 'Every topic is strong. Go on with the next lesson.');
+function resultPage(n, part) { const test = S.tests?.[n - 1]; if (!test) return testPage(); const G = grade(test), F = focus(test), right = test.items.filter(x => x.ok).length, more = G.filter(g => g.level !== 'strong').length - F.length, wrong = test.items.filter(x => !x.ok), title = n === 1 ? 'Your check-up' : `Weekly test ${n}`, home = `#result-${n}`;
   const said = {strong: 'Strong', shaky: 'Shaky', weak: 'Needs work'};
-  const table = $('table', {className: 'marks'}, G.map(g => $('tr', {}, $('td', {}, g.t.name), $('td', {className: g.level}, said[g.level]), $('td', {}, `${g.right} of ${g.n}`))));
-  const go = F.length && practiceDone(n) ? $('p', {}, 'You have finished the practice day for this test. ', $('a', {href: '#practice-' + n}, 'Open it again')) : null;
-  const wrong = test.items.filter(x => !x.ok);
-  page(n === 1 ? 'Your check-up' : `Weekly test ${n}`, intro, $('section', {}, table),
-    F.length && $('section', {id: 'plan'}, $('h2', {}, 'Your practice day'), prose(`It takes about as long as a lesson, or a bit more, and starts at the very beginning of each topic. Your next test asks these topics again, together with the new ones.${more > 0 ? ` ${more} more ${more > 1 ? 'topics' : 'topic'} will come back in that test too.` : ''}`), go, ...give(test, n, F)),
-    wrong.length && $('section', {}, $('h2', {}, 'What went wrong'), wrong.map(x => { const b = itemOf(x.id); return $('details', {}, $('summary', {}, `${topicOf(x.id).name}: ${b.title || NAMES[b.type]}`), prose(b.text), b.code && b.opts && $('pre', {innerHTML: `<code>${hi(b.code)}</code>`}), $('p', {className: 'kind'}, x.skip ? 'You did not know this yet' : 'Your answer'), !x.skip && answerEl(b, x.mine || '(empty)'), $('p', {className: 'kind'}, 'Right answer'), answerEl(b, answerText(b)), b.why && $('p', {innerHTML: inl(b.why)})); }))); }
+  if (part === 'wrong') return view({title: 'What went wrong', label: 'Result', cls: 'long', back: () => location.hash = home, kids: [$('div', {className: 'parts'}, wrong.map(x => { const b = itemOf(x.id); return $('details', {}, $('summary', {}, `${topicOf(x.id).name}: ${b.title || NAMES[b.type]}`), prose(b.text), b.code && b.opts && $('pre', {innerHTML: `<code>${hi(b.code)}</code>`}), $('p', {className: 'kind'}, x.skip ? 'You did not know this yet' : 'Your answer'), !x.skip && answerEl(b, x.mine || '(empty)'), $('p', {className: 'kind'}, 'Right answer'), answerEl(b, answerText(b)), b.why && $('p', {innerHTML: inl(b.why)})); }))], main: F.length ? $('a', {className: 'main', href: `${home}-plan`}, 'Your practice day') : null});
+  if (part === 'plan' && F.length) return view({id: 'plan', title: 'Your practice day', label: 'Result', back: () => location.hash = home, kids: [prose(`It takes about as long as a lesson, or a bit more, and starts at the very beginning of each topic. Your next test asks these topics again, together with the new ones.${more > 0 ? ` ${more} more ${more > 1 ? 'topics' : 'topic'} will come back in that test too.` : ''}`), ...give(test, n, F)], main: $('a', {className: 'main', href: '#practice-' + n}, practiceDone(n) ? 'Open it again' : 'Start the practice day')});
+  view({title, label: 'Result', cls: 'long', kids: [prose(`${right} of ${test.items.length} right. ` + (F.length ? `Work on ${list(F.map(g => '**' + g.t.name + '**'))} next.` : 'Every topic is strong. Go on with the next lesson.')),
+    $('table', {className: 'marks'}, G.map(g => $('tr', {}, $('td', {}, g.t.name), $('td', {className: g.level}, said[g.level]), $('td', {}, `${g.right} of ${g.n}`))))],
+    acts: [wrong.length && link(home + '-wrong', 'What went wrong')], main: $('a', {className: 'main', href: F.length ? home + '-plan' : '#start'}, F.length ? 'Your practice day' : 'Continue')}); }
 const known = () => TOPICS.filter(t => doneDays().includes(t.day)).map(t => t.name).join('; ');
 const missed = (test, t) => test.items.filter(x => !x.ok && topicOf(x.id) === t).map(x => { const b = itemOf(x.id); return `Question: ${[b.title, b.text, b.opts && b.code].filter(Boolean).join('\n')}\nMy answer: ${x.skip ? '(I did not know)' : x.mine}\nRight answer: ${answerText(b)}`; }).join('\n\n');
-function give(test, n, F) { const start = $('a', {className: 'btn', href: '#practice-' + n}, 'Start the practice day'), box = $('div', {className: 'msg', role: 'status'});
+function give(test, n, F) { const box = $('div', {className: 'msg', role: 'status'});
   if (window.CLASS) { const b = $('button', {className: 'btn go', id: 'give', onclick: () => copy(tutor(test, F), b, box)}, 'Copy the prompt for any AI');
-    return [$('div', {className: 'row'}, start, b), box, prose('The practice day works without any AI. The prompt is for a tutor on top: it holds your weak topics and your answers. Paste it into the AI of your choice.')]; }
+    return [$('div', {className: 'row'}, b), box, prose('The practice day works without any AI. The prompt is for a tutor on top: it holds your weak topics and your answers. Paste it into the AI of your choice.')]; }
   const made = F.filter(g => test.extra?.[g.t.id]).length, b = $('button', {className: 'btn go', id: 'give', hidden: true}, made ? 'Give it to Claude again' : 'Give this to Claude'); sampleP.then(s => { if (s) b.hidden = false; else box.textContent = 'To let Claude add exercises, open this page in Claude while signed in. The practice day works without it.'; });
   b.onclick = async () => { b.disabled = true; test.extra ??= {}; let ok = 0; const s = await sampleP;
     for (const g of F) { box.className = 'msg'; box.textContent = `Claude is writing practice for "${g.t.name}" (${F.indexOf(g) + 1} of ${F.length})…`; try { const x = await write(s, test, g, m => box.textContent = m); if (x) { test.extra[g.t.id] = x; ok++; } } catch (e) { if (e.code === 'not_granted') { box.textContent = 'You said no to Claude for this page. The practice day works without it.'; b.disabled = false; return; } if (e.code === 'rate_limited') break; } }
     saveTests(); b.disabled = false; if (ok) location.hash = '#practice-' + n; else { box.className = 'msg no'; box.textContent = 'Claude could not add exercises just now. The practice day is ready without them. You can try again later.'; } };
-  return [$('div', {className: 'row'}, b, start), box, prose('**Give this to Claude** sends your wrong answers to Claude, who explains what tripped you up and writes extra exercises for exactly that. It takes about a minute, and each exercise is run in Python before you see it.')]; }
+  return [$('div', {className: 'row'}, b), box, prose('**Give this to Claude** sends your wrong answers to Claude, who explains what tripped you up and writes extra exercises for exactly that. It takes about a minute, and each exercise is run in Python before you see it.')]; }
 const tutor = (test, F) => `Be my Python tutor. I am a beginner in a 50-day course and I have just taken a test. Help me understand these topics, not memorise them.
 
 My weak topics, weakest first: ${F.map(g => g.t.name).join('; ')}
@@ -409,41 +443,72 @@ function practiceDay(n) { const test = S.tests?.[n - 1], F = test && focus(test)
     const easy = g.level === 'weak' ? t.easy.filter(b => !miss.some(q => q.id === b.id)) : []; [...easy, ...t.practice].forEach(b => add(b)); x?.blocks.forEach(b => add(b)); miss.forEach(q => { const b = itemOf(q.id); add(b, 'Once more: ' + (b.title || 'from the test')); }); });
   return {n: 'p' + n, practice: n, title: 'Practice day', blocks, recap: `Say it in one sentence for each topic, without looking: ${F.map(g => g.t.name).join('; ')}. Your next test will ask.`, intro: `Made from your ${n === 1 ? 'check-up' : `test ${n}`}. ${F.length > 1 ? 'Take the topics in this order, and make a break between them.' : ''} It starts very easy on purpose.`}; }
 const practiceDone = n => { const d = practiceDay(n); return !d || isDone(d); };
-function tips() { roSnake?.disconnect(); document.getElementById('where').textContent = 'Tips'; const top = Math.max(5, ...doneDays().map(n => n + 1), +S.last || 1), L = DAYS.filter(d => d.tip && d.n <= top);
-  page('When to use what', 'Read the question, find the clue, pick the tool. This page grows with you: it holds the tips up to the day you are on.', L.map(d => $('section', {}, $('p', {className: 'kind'}, `Day ${d.n}`), $('h2', {}, $('a', {href: '#day-' + d.n}, d.title)), prose(d.tip)))); }
+function tips() { const top = Math.max(5, ...doneDays().map(n => n + 1), +S.last || 1), L = DAYS.filter(d => d.tip && d.n <= top);
+  view({title: 'When to use what', label: 'Tips', exit: '#menu', cls: 'long', kids: [$('p', {}, 'Read the question, find the clue, pick the tool. This page grows with you: it holds the tips up to the day you are on.'), $('div', {className: 'parts'}, L.map(d => { const e = $('details', {open: d === L.at(-1)}, $('summary', {}, `Day ${d.n}: ${d.title}`), prose(d.tip)); e.setAttribute('name', 'tip'); return e; }))]}); }
 
 // ---------- pages ----------
-const names = {}; let roSnake;
-function home() { document.getElementById('where').textContent = ''; const nxt = DAYS.find(d => !isDone(d)) || DAYS[49], n = DAYS.filter(isDone).length, cur = DAYS[S.last - 1] && !isDone(DAYS[S.last - 1]) ? DAYS[S.last - 1] : nxt;
-  const sn = $('nav', {id: 'snake', ariaLabel: 'All 50 days'}); const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); sn.append(svg);
-  const cells = DAYS.map(d => $('a', {href: '#day-' + d.n, textContent: d.n, title: d.title, ariaLabel: `Day ${d.n}: ${d.title}${isDone(d) ? ', done' : ''}`, className: d === cur ? 'next' : ''})); sn.append(...cells);
-  const draw = () => { const cols = innerWidth <= 700 ? 5 : 10; cells.forEach((a, i) => { const r = Math.floor(i / cols), c = i % cols; a.style.gridRow = r + 1; a.style.gridColumn = (r % 2 ? cols - c : c + 1); });
-    const o = sn.getBoundingClientRect(), P = cells.map(a => { const r = a.getBoundingClientRect(); return [r.x - o.x + r.width / 2, r.y - o.y + r.height / 2]; });
-    svg.setAttribute('viewBox', `0 0 ${o.width} ${o.height}`); const line = (p, c) => `<polyline points="${p.map(q => q.join()).join(' ')}" fill="none" stroke="${c}" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>`;
-    let run = [], s = line(P, '#5a9fd4'); DAYS.forEach((d, i) => { if (isDone(d)) run.push(P[i]); if ((!isDone(d) || i === 49) && run.length) { s += run.length > 1 ? line(run, '#ffd845') : `<circle cx="${run[0][0]}" cy="${run[0][1]}" r="22" fill="#ffd845"/>`; run = []; } }); svg.innerHTML = s; };
-  const started = Object.keys(S.solved).length, T = S.tests?.length || 0, D = due(), todo = S.cur ? ['#test', 'Go on with your test'] : T && !practiceDone(T) ? [Object.keys(S.solved['p' + T] || {}).length ? '#practice-' + T : '#result-' + T, 'Your practice day'] : D.ready ? ['#test', D.first ? `Check-up on days 1 to ${Math.max(...D.fresh)}` : 'Your weekly test'] : null;
-  const day = $('a', {className: 'btn' + (todo ? ' ghost' : ' go'), href: '#day-' + cur.n}, `${started ? 'Continue' : 'Start'} day ${cur.n}: ${cur.title}`);
-  main.replaceChildren($('div', {className: 'hero'}, $('div', {className: 'wrap'}, $('div', {className: 'top'}, $('div', {}, $('h1', {}, '50 days of Python'), $('p', {}, 'One complete lesson a day, about an hour each. Everything runs on this page: read, predict, arrange, fix and build.')), $('div', {className: 'next2'}, todo && $('a', {className: 'btn go', href: todo[0]}, todo[1]), day)), sn, $('p', {}, `${n} of 50 days finished` + (n && !todo ? `. Next test after ${D.wait} more day${D.wait > 1 ? 's' : ''}. ` : '. '), n && !todo && D.fresh.length ? $('a', {href: '#test'}, 'Take it now') : null, T ? $('a', {href: '#result-' + T}, 'Last result') : null), window.CLASS && classNote())),
-    ...STAGES.map(([t, p], i) => $('div', {className: 'stage'}, $('div', {className: 'wrap'}, $('div', {}, $('h2', {}, t), $('p', {}, p)), $('ul', {className: 'days'}, DAYS.filter(d => d.stage === i + 1).map(d => { const k = need(d), m = k.filter(b => solved(d, b.key)).length; return $('li', {}, $('a', {href: '#day-' + d.n}, $('b', {}, d.n), $('span', {}, d.title), $('i', {}, m === k.length ? 'Done' : m ? `${m}/${k.length}` : ''))); }))))));
-  roSnake?.disconnect(); roSnake = new ResizeObserver(draw); roSnake.observe(sn); draw(); }
-function classNote() { let sure = false; const b = $('button', {className: 'link', onclick: () => { if (!sure) { sure = true; b.textContent = 'Really erase all progress and code? Click again'; return; } try { localStorage.removeItem('py50'); } catch {} location.reload(); }}, 'Start over');
+const today = () => { const last = DAYS[S.last - 1]; return last && !isDone(last) ? last : DAYS.find(d => !isDone(d)) || DAYS[DAYS.length - 1]; };
+const plain = s => s.replace(/`|\*\*/g, '');
+function home() { const cur = today(), n = DAYS.filter(isDone).length, T = S.tests?.length || 0, D = due(), begun = Object.keys(S.solved[cur.n] || {}).length || S.pos?.[cur.n];
+  const todo = S.cur ? ['#test', 'Go on with your test'] : T && !practiceDone(T) ? [Object.keys(S.solved['p' + T] || {}).length ? '#practice-' + T : '#result-' + T, 'Your practice day'] : D.ready ? ['#test', D.first ? `Check-up on days 1 to ${Math.max(...D.fresh)}` : 'Your weekly test'] : null;
+  topBar.replaceChildren($('b', {}, '50 days of Python'), $('span'), link('#menu', 'Menu')); foot.replaceChildren(); foot.hidden = true; main.className = 'homep';
+  main.replaceChildren($('section', {className: 'home'}, $('span', {className: 'day'}, 'Day ' + cur.n), $('h1', {tabIndex: -1}, cur.title), $('p', {}, plain(cur.intro).split(/(?<=[.?!]) (?=[A-Z])/).reduce((a, s) => a.length + s.length < 130 ? (a + ' ' + s).trim() : a, '') || plain(cur.intro)),
+      $('div', {className: 'acts'}, todo && $('a', {className: 'main', href: todo[0]}, todo[1]), $('a', {className: todo ? 'link' : 'main', id: 'start', href: '#day-' + cur.n}, `${begun ? 'Continue' : 'Start'}${todo ? ' day ' + cur.n : ''}`))),
+    $('div', {className: 'fifty'}, bars(DAYS.length, i => DAYS[i] === cur ? 'now' : isDone(DAYS[i]) ? 'y' : ''), $('div', {}, $('span', {}, `${n} of ${DAYS.length} days finished`), link('#days', 'See all days')))); }
+function days() { const cur = today(), n = DAYS.filter(isDone).length;
+  view({title: 'All 50 days', label: `${n} of ${DAYS.length} finished`, cls: 'long', kids: [$('div', {className: 'parts'}, STAGES.map(([t], i) => { const L = DAYS.filter(d => d.stage === i + 1), e = $('details', {open: L.includes(cur)}, $('summary', {}, t, $('span', {}, `Days ${L[0]?.n} to ${L.at(-1)?.n}`)),
+    $('ol', {className: L.length > 9 ? 'many' : ''}, L.map(d => { const k = need(d), m = k.filter(b => solved(d, b.key)).length; return $('li', {className: d === cur ? 'now' : ''}, $('a', {href: '#day-' + d.n}, $('i', {}, String(d.n)), $('span', {}, d.title), $('i', {}, m === k.length ? '✓' : m ? `${m} of ${k.length}` : ''))); }))); e.setAttribute('name', 'part'); return e; }))]}); }
+function menu() { const T = S.tests?.length || 0, row = (href, t, x) => $('a', {href}, t, x && $('span', {}, x)), free = $('button', {type: 'button', onclick: () => { S.free = !S.free; local(); menu(); }}, 'Skip exercises while testing', $('span', {}, S.free ? 'On' : 'Off'));
+  view({title: 'Menu', label: '', cls: 'long', kids: [$('nav', {className: 'big'}, row('#days', 'All days'), row('#test', S.cur ? 'Go on with your test' : 'Weekly test'), T ? row('#result-' + T, 'Last result') : null, row('#tips', 'Tips', 'When to use what'), row('#labs', 'Labs'), $('button', {type: 'button', onclick: () => window.openTerm()}, 'Terminal'), !window.CLASS && free), window.CLASS && classNote()]}); }
+function classNote() { let sure = false; const b = $('button', {className: 'under', onclick: () => { if (!sure) { sure = true; b.textContent = 'Really erase all progress and code? Click again'; return; } try { localStorage.removeItem('py50'); } catch {} location.hash = '#start'; location.reload(); }}, 'Start over');
   return $('p', {className: 'note'}, 'No sign-up. Your progress and code are saved only in this browser, so use the same one each day and do not clear its data. ' + (window.OFFLINE ? 'Keep this file in the same folder too. ' : ''), b); }
-function lesson(d) { if (!d.practice) { S.last = d.n; local(); } roSnake?.disconnect(); const where = document.getElementById('where'), K = need(d), nxt = d.practice ? DAYS.find(x => !isDone(x)) : DAYS[d.n], name = d.practice ? 'Practice' : `Day ${d.n}`;
-  const fin = $('div', {className: 'fin'}), left = () => K.filter(b => !solved(d, b.key)).length;
-  const upd = () => { const l = left(); where.textContent = `${d.practice ? 'Practice day' : name + ': ' + d.title}, ${K.length - l} of ${K.length} solved`;
-    fin.replaceChildren($('div', {className: 'in'}, $('h2', {}, l ? `${l} exercise${l > 1 ? 's' : ''} left today` : `${name} is done`), $('div', {innerHTML: '<p></p>' + md(d.recap)}), $('div', {className: 'row'}, l ? $('button', {className: 'btn', onclick: () => document.getElementById('s-' + K.find(b => !solved(d, b.key)).key).scrollIntoView()}, 'Go to the next unsolved one') : null, !l && !d.practice && due().ready ? $('a', {className: 'btn', href: '#test'}, due().first ? 'Take the check-up' : 'Take the weekly test') : null, nxt ? $('a', {className: 'btn', href: '#day-' + nxt.n}, `Day ${nxt.n}: ${nxt.title}`) : $('a', {className: 'btn', href: '#start'}, 'See all 50 days')))); };
-  const secs = d.blocks.map((b, i) => { const key = b.key || b.slot, sec = $('section', {id: 's-' + key}), kind = (NAMES[b.type] || b.from) && $('p', {className: 'kind'});
-    const mark = () => { if (kind) { const ok = b.key && S.solved[d.n]?.[b.key]; kind.className = 'kind' + (ok ? ' ok' : ''); kind.textContent = (b.from ? `Warm-up from day ${b.from}` : NAMES[b.type]) + (ok ? ok === 2 ? ', solved with help' : ', solved' : ''); } }; mark();
-    const c = {id: `d${d.n}-${key}`, done: !!b.key && solved(d, b.key), get: () => S.code[d.n]?.[key], set: v => { (S.code[d.n] ??= {})[key] = v; save(d.n); }, win: (how = 1) => { const was = S.solved[d.n]?.[b.key]; if (was === 1 || was === how) return; (S.solved[d.n] ??= {})[b.key] = how; save(d.n); mark(); upd(); }};
-    if (b.type === 'tip' || b.type === 'part') sec.className = b.type; sec.append(...[kind, b.by && $('p', {className: 'kind'}, b.by), b.title && $('h2', {innerHTML: inl(b.title)}), ...B[b.type](d, b, c)].filter(Boolean)); return sec; });
-  main.replaceChildren($('div', {className: 'lhead'}, $('div', {className: 'in'}, $('small', {}, d.practice ? `${K.length} exercises on your weak topics` : `Day ${d.n} of 50, about ${d.mins} minutes. IB unit: ${d.unit}`), $('h1', {}, d.title), $('div', {innerHTML: md(d.intro)}))), $('div', {className: 'lesson'}, secs), fin); upd(); if (!worker) boot(); }
+
+// ---------- a lesson: screen 1 is the start, then one block on each screen, then the end ----------
+let sub = 0, fromEnd = false; const FREE = ['text', 'tip', 'part', 'widget', 'do'], RERUN = ['run', 'code', 'sql', 'term'];
+const base = d => d.practice ? `#practice-${d.practice}` : `#day-${d.n}`;
+function resume(d) { const at = S.pos?.[d.n]; if (at) return Math.min(at, d.blocks.length + 1); if (!Object.keys(S.solved[d.n] || {}).length || isDone(d)) return 0; return 1 + d.blocks.findIndex(b => b.key && !b.opt && !solved(d, b.key)); }
+function lesson(d, at) { const N = d.blocks.length + 2, k = Math.max(0, Math.min(N - 1, at ?? resume(d))), b = d.blocks[k - 1], K = need(d); if (!d.practice) S.last = d.n;
+  if ((S.pos?.[d.n] || 0) !== k) { (S.pos ??= {})[d.n] = k; if (S.solved[d.n] || k > 1) save(d.n); else local(); }
+  const last = fromEnd; fromEnd = false; if (!last) sub = 0; if (!worker) boot();
+  const go = (i, end) => { fromEnd = end; const h = `${base(d)}-${i + 1}`; if (location.hash === h) route(); else location.hash = h; };
+  const next = () => go(k + 1), prev = k ? () => go(k - 1, true) : null, frame = {mid: bars(N, j => j === k ? 'now' : j < k ? 'y' : ''), exit: d.practice ? '#start' : '#days', term: true};
+  const cont = $('button', {type: 'button', className: 'main', id: 'cont', onclick: next}, k ? 'Continue' : 'Start');
+  // Text that is too long for one screen becomes several.
+  const read = (title, kids, o) => { const sec = view({...frame, title, kids, ...o, back: () => sub ? (sub--, show()) : prev?.(), main: o.main || cont}), box = sec.querySelector('.task'), all = [...box.children], pages = [[]]; if (!k) foot.querySelector('.end button').hidden = !0;
+    const room = main.clientHeight - parseFloat(getComputedStyle(main).paddingTop) - 16 - box.offsetTop + sec.offsetTop; let h = 0; box.classList.add('measure');
+    all.forEach((e, i) => { const t = e.offsetHeight + 18; if (h && h + t > room) { const p = pages.at(-1), keep = p.length > 1 && /:$/.test(p.at(-1).textContent.trim()) ? [p.pop()] : []; pages.push(keep); h = keep.reduce((a, x) => a + x.offsetHeight + 18, 0); } pages.at(-1).push(e); h += t; });
+    box.classList.remove('measure'); if (last) sub = pages.length - 1; const act0 = cont.onclick, end = o.main || cont, more = $('button', {type: 'button', className: 'main', id: 'cont', onclick: () => { sub++; show(); }}, 'Continue');
+    const show = () => { sub = Math.min(sub, pages.length - 1); box.replaceChildren(...pages[sub]); const e = foot.querySelector('.end'); e.lastChild.replaceWith(sub < pages.length - 1 ? more : end); if (!k) e.firstChild.hidden = !sub; sec.firstChild.focus({preventScroll: true}); }; show(); };
+  if (!k) return read(d.title, [$('div', {className: 'task', innerHTML: md(d.intro)})], {id: 's-intro', label: d.practice ? `${K.length} exercises` : `Day ${d.n}, about ${d.mins} minutes`});
+  if (!b) { const l = K.filter(x => !solved(d, x.key)), nxt = d.practice ? DAYS.find(x => !isDone(x)) : DAYS[d.n], name = d.practice ? 'Practice' : `Day ${d.n}`, test = !l.length && !d.practice && due().ready; if (!l.length) { S.pos[d.n] = 0; save(d.n); }
+    const A = (href, t, main) => $('a', {className: main ? 'main' : 'link', href}, t), nextDay = main => nxt ? A('#day-' + nxt.n, `Go to day ${nxt.n}`, main) : A('#start', 'See all 50 days', main);
+    return read(l.length ? `${l.length} exercise${l.length > 1 ? 's' : ''} left today` : `${name} is done`, [$('div', {className: 'task', innerHTML: md(d.recap)})], {id: 's-fin', label: 'What you learned', side: l.length || test ? nextDay() : null, main: l.length ? $('button', {type: 'button', className: 'main', onclick: () => go(1 + d.blocks.indexOf(l[0]))}, 'Go to the next unsolved one') : test ? A('#test', due().first ? 'Take the check-up' : 'Take the weekly test', true) : nextDay(true)}); }
+  const key = b.key || b.slot, label = $('span'), title = b.title || NAMES[b.type] || '', mark = () => { const ok = b.key && S.solved[d.n]?.[b.key]; label.className = ok ? 'ok' : ''; label.textContent = (b.from ? `Warm-up from day ${b.from}` : b.part || NAMES[b.type] || '') + (ok ? ok === 2 ? ', solved with help' : ', solved' : ''); }; mark();
+  if (['text', 'tip', 'part'].includes(b.type)) return read(title, [b.by && $('p', {className: 'kind'}, b.by), $('div', {className: 'task', innerHTML: md(b.text)})], {id: 's-' + key, cls: b.type, label, acts: b.type === 'part' ? [] : [askButton(d, b, title)]});
+  let state = 'work', wrong = 0, shown = false;
+  const c = {id: `d${d.n}-${key}`, done: !!b.key && solved(d, b.key), get: () => S.code[d.n]?.[key], set: v => { (S.code[d.n] ??= {})[key] = v; save(d.n); }, miss: () => { if (++wrong > 1) help.hidden = false; },
+    win: (how = 1) => { if (shown) how = 2; const was = S.solved[d.n]?.[b.key]; if (b.key && was !== 1 && was !== how) { (S.solved[d.n] ??= {})[b.key] = how; save(d.n); } mark(); help.hidden = true; if (how === 1 || shown) to('next'); else to('work'); }};
+  const help = act('Show answer', () => { shown = !['code', 'sql'].includes(b.type); c.answer?.(); help.hidden = true; if (go1 && shown) { const m = main.querySelector('.msg'); m.className = 'msg'; m.textContent = `This is the answer. Read it, then press ${go1.textContent}.`; } }); help.hidden = true;
+  const {els, go: go1, acts} = pull(B[b.type](d, b, c)), pass = act(b.opt || !b.key ? 'Skip' : 'Next', next), again = act('Run again', () => go1.click());
+  if (go1 && b.type === 'code' && /\b(bug|fix|repair|broken|mistake)/i.test(b.title)) go1.textContent = 'Run the program';
+  const to = s => { state = s; main.firstChild.classList?.toggle('next', s === 'next'); acts.forEach(e => e.classList.toggle('off', s === 'next' && /^(Hint|Checks|Hide checks|Show the plan|Fill the gaps|Start again)$/.test(e.textContent))); const open = !go1 || s === 'next', had = document.activeElement === go1; if (go1) go1.hidden = open; cont.hidden = !open; cont.disabled = !(FREE.includes(b.type) || s === 'next' || (b.key && solved(d, b.key))); again.hidden = !(go1 && open && RERUN.includes(b.type) && b.type !== 'term');
+    pass.hidden = !(s === 'work' && !(!go1 && !cont.disabled) && (!b.key || b.opt || solved(d, b.key) || S.free)); if (open && had) cont.focus({preventScroll: true}); };
+  // A block without a key is finished once its main button has done its work.
+  if (go1 && !b.key) { const f = go1.onclick; go1.onclick = async e => { await f(e); if (b.type !== 'explain' || main.querySelector('.answer')?.childNodes.length) to('next'); }; }
+  if (b.type === 'explain') els.at(-1).className = 'answer';
+  if (b.type === 'plan' && c.done) state = 'next';
+  const sec = view({...frame, id: 's-' + key, cls: 'work t-' + b.type, title, label, kids: els, back: () => go(k - 1, true), acts: [...acts, help, again, askButton(d, b, title), pass], main: $('div', {className: 'mainb'}, go1, cont)});
+  to(c.done && !RERUN.includes(b.type) || state === 'next' ? 'next' : 'work');
+  sec.addEventListener('input', () => { if (state === 'next' && RERUN.includes(b.type)) to('work'); });
+  if (sec.querySelector('.aid')?.childNodes.length) sec.querySelector('.aid').scrollTop = 0; }
 const LABS = [['sql', 'SQL lab', 'Query a small shop database.'], ['sort', 'Sorting lab', 'Step through four sorts and count the work.'], ['struct', 'Structures lab', 'Push, enqueue, link and branch.'], ['cpu', 'CPU lab', 'Step a tiny processor through its cycle.'], ['bits', 'Number lab', 'Flip bits and read them three ways.'], ['truth', 'Logic lab', 'Type an expression, get its truth table and circuit cost.'], ['sched', 'Scheduling lab', 'Compare three ways to share one processor.'], ['wave', 'Sampling lab', 'Drag the sample rate and bit depth, and see what is lost.'], ['net', 'Network lab', 'Send packets over a bad connection.'], ['fit', 'Line fitting lab', 'Move a line until the error is small.'], ['neuron', 'Neuron lab', 'Set weights and watch one neuron decide.']];
-function labs(pick) { roSnake?.disconnect(); document.getElementById('where').textContent = 'Labs';
-  const box = $('div', {className: 'w'}), k = LABS.find(l => l[0] === pick) || LABS[0];
-  main.replaceChildren($('div', {className: 'lhead'}, $('div', {className: 'in'}, $('h1', {}, 'Labs'), $('p', {}, 'Every lab from the lessons, open to play with at any time.'))), $('div', {className: 'lesson'}, $('nav', {className: 'row', ariaLabel: 'Labs'}, LABS.map(l => $('a', {className: 'btn' + (l === k ? ' go' : ''), href: '#lab-' + l[0]}, l[1]))), $('section', {}, $('h2', {}, k[1]), $('p', {}, k[2]), box)));
-  window.WIDGETS[k[0]](box, {}, $); }
-function route() { const L = location.hash.match(/^#labs?(?:-(\w+))?$/); if (L) return labs(L[1]); if (location.hash === '#test') return testPage(); if (location.hash === '#tips') return tips(); const R = location.hash.match(/^#(result|practice)-(\d+)$/); if (R) { const p = R[1] === 'practice' && practiceDay(+R[2]); return p ? lesson(p) : resultPage(+R[2]); } const m = location.hash.match(/^#day-(\d+)$/), d = m && DAYS[m[1] - 1]; d ? lesson(d) : home(); }
-addEventListener('hashchange', () => { if (!DAYS?.length) return; route(); scrollTo(0, 0); });
+function labs(pick) { const k = LABS.find(l => l[0] === pick);
+  if (!k) return view({title: 'Labs', label: '', exit: '#menu', cls: 'long', kids: [$('nav', {className: 'big small'}, LABS.map(l => $('a', {href: '#lab-' + l[0]}, l[1], $('span', {}, l[2]))))]});
+  const box = $('div', {className: 'w'}); view({title: k[1], label: 'Lab', exit: '#labs', cls: 'work', kids: [$('p', {}, k[2]), box]}); window.WIDGETS[k[0]](box, {}, $); }
+function route() { const h = location.hash, L = h.match(/^#labs?(?:-(\w+))?$/), R = h.match(/^#(result|practice)-(\d+)(?:-(\w+))?$/), m = h.match(/^#day-(\d+)(?:-(\d+))?$/), d = m && DAYS[m[1] - 1]; byId('ask').close();
+  if (L) return labs(L[1]); if (R) { const p = R[1] === 'practice' && practiceDay(+R[2]); return p ? lesson(p, R[3] ? R[3] - 1 : undefined) : resultPage(+R[2], R[3]); }
+  if (d) return lesson(d, m[2] ? m[2] - 1 : undefined); (({'#test': testPage, '#tips': tips, '#days': days, '#menu': menu})[h] || home)(); }
+addEventListener('hashchange', () => { if (!DAYS?.length) return; route(); });
 const load = f => window.OFFLINE ? Promise.resolve(OFFLINE[f]) : fetch(f + '.json').then(r => r.json());
-Promise.all([load('days'), load('topics')]).then(([j, t]) => { DAYS = j; TOPICS = t; route(); cloud().catch(() => {}); }).catch(() => { main.innerHTML = '<p class="wrap">The lessons did not load. Reload the page.</p>'; });
+Promise.all([load('days'), load('topics')]).then(async ([j, t]) => { DAYS = j; TOPICS = t; await Promise.race([Promise.all(['600 48px Inter', '19px Inter', '19px "JetBrains Mono"'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 1500))]).catch(() => {}); route(); cloud().catch(() => {}); }).catch(() => { main.innerHTML = '<p class="wrap">The lessons did not load. Reload the page.</p>'; });
 }
