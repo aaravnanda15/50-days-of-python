@@ -23,7 +23,7 @@ main.col{flex:1 1 0;min-height:0;overflow-y:auto;padding-top:var(--head);padding
 /* text */
 .task,.answer{display:flex;flex-direction:column;gap:18px}.task>*{flex:none}.answer:empty{display:none}
 .work>.task{gap:12px;flex:0 1 auto;min-height:min(92px,max-content);overflow:auto}.text>.task,.tip>.task,.part>.task,#s-intro>.task,#s-fin>.task{flex:0 1 auto;min-height:0;overflow:auto}
-ul,ol{margin:0;padding:0;list-style:none}.task li,.answer li,.names li,.planw li{padding:10px 0 10px 40px;position:relative;border-top:1px solid var(--line)}.task ol,.answer ol,.planw ol{counter-reset:n}.task li::before,.answer li::before,.names li::before,.planw li::before{position:absolute;left:0;color:var(--quiet);content:"–"}.task ol>li,.planw ol>li,.answer ol>li{counter-increment:n}.task ol>li::before,.planw ol>li::before,.answer ol>li::before{content:counter(n)}
+ul,ol{margin:0;padding:0;list-style:none}.task li,.answer li,.names li,.planw li{padding:6px 0 6px 40px;position:relative;border-top:1px solid var(--line)}.task ol,.answer ol,.planw ol{counter-reset:n}.task li::before,.answer li::before,.names li::before,.planw li::before{position:absolute;left:0;color:var(--quiet);content:"–"}.task ol>li,.planw ol>li,.answer ol>li{counter-increment:n}.task ol>li::before,.planw ol>li::before,.answer ol>li::before{content:counter(n)}
 .names{columns:2;column-gap:32px;font-size:17px}.names li{padding-block:6px;break-inside:avoid}
 code{font-family:var(--mono);font-size:.9em;color:var(--ink);overflow-wrap:anywhere}
 pre{margin:0;font:400 17px/1.6 var(--mono);color:var(--ink);background:var(--box);border-radius:20px;padding:18px 24px;overflow:auto;tab-size:4}pre code{font-size:inherit;overflow-wrap:normal}
@@ -57,7 +57,7 @@ input,select{font:400 17px var(--sans);min-height:42px;padding:6px 12px;border:1
 label{font-size:17px}input[type=range]{padding:0;accent-color:var(--ink);width:100%;min-height:26px}input[type=checkbox]{min-height:0;width:22px;height:22px;accent-color:var(--ok)}
 .ticks label{display:flex;gap:14px;padding:9px 0;align-items:flex-start;cursor:pointer;border-top:1px solid var(--line);color:var(--ink)}.ticks input{flex:none;margin:3px 0}
 textarea.plain{width:100%;min-height:200px;font:400 18px/1.55 var(--sans);padding:18px 22px;border:0;border-radius:20px;background:var(--box);color:var(--ink);resize:none;outline:0}textarea.plain:focus{outline:1px solid var(--quiet)}textarea.plain.short{min-height:120px}
-.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}.planw textarea{min-height:240px}.two li{padding-block:8px;line-height:1.4;color:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}.planw textarea{min-height:240px}.two li{padding-block:5px;line-height:1.4;color:var(--ink)}
 .walk{background:var(--box);border-radius:20px;padding:12px 24px;overflow:auto;counter-reset:w}.walk li{font:18px/1.75 var(--mono);white-space:pre;color:var(--ink);padding-left:44px;position:relative;counter-increment:w}.walk li::before{content:counter(w);position:absolute;left:14px;color:var(--quiet)}.walk li.on{background:#ffffff10}.walk li.on::after{content:"";position:absolute;left:0;top:5px;bottom:5px;width:4px;border-radius:2px;background:var(--red)}.said{color:var(--ink);min-height:59px}.vars{width:auto;font-family:var(--mono);font-size:17px}.vars th,.vars td{padding:4px 36px 4px 0;border:0}
 /* all days, menu, tips */
 .parts{border-bottom:1px solid var(--line)}.parts details{border-top:1px solid var(--line)}.parts summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:clamp(40px,5.4vh,48px);color:var(--ink)}.parts summary::-webkit-details-marker{display:none}.parts summary span{color:var(--quiet);font-size:16px;white-space:nowrap}.parts details[open]>:not(summary):not(ol){margin-bottom:14px}
@@ -88,3 +88,6 @@ pre,.walk li{font-size:var(--fs,17px)}.ed pre,.ed textarea,.badline{font-size:va
 @media(max-height:820px){.next>.out,.next>pre:not(.out){min-height:56px}.task td,.task th{padding-block:5px}}
 .t-prompt textarea.plain{min-height:96px;height:min(22vh,190px);flex:0 1 auto}.t-prompt label textarea.plain{height:92px;min-height:0;margin-top:6px}
 .t-prompt>.task{flex:none}
+.work>.walk{flex:0 2 auto;min-height:130px}
+
+.work:not(.next)>.task{flex:none}.w .side{display:grid;grid-template-columns:1fr 270px;gap:28px}.w .side>div:first-child{display:flex;flex-direction:column;gap:14px}.w .side p{font-size:16px}

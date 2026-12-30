@@ -4,15 +4,8 @@ const $ = (t, p = {}, ...kids) => { const e = document.createElement(t);
   e.append(...kids.flat().filter(x => x != null && x !== false)); return e; };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const byId = id => document.getElementById(id), main = byId('main'), topBar = byId('top'), foot = byId('foot');
-let DAYS = [], TOPICS = [], S = {last: 1, solved: {}, code: {}};
-const STAGES = [
-  ['Speak Python', 'Values, decisions, loops, lists and functions, ending in a planner you can use.'],
-  ['Make it useful', 'Files, data, your own computer, Git, web data and automation.'],
-  ['Command AI', 'Prompts as functions, tools and an agent loop you can explain.'],
-  ['Think in objects', 'Classes, rules and design, ending in a team of agents.'],
-  ['Structure and speed', 'Stacks, queues, trees, recursion, and why some code is slow.'],
-  ['Inside the machine', 'Bits, logic, the processor, scheduling and networks.'],
-  ['Data and learning', 'Databases, SQL and small models you train yourself.']];
+let DAYS = [], TOPICS = [], S = {last: 1, solved: {}, code: {}, v: 2};
+const STAGES = ['First programs', 'Decisions', 'Repetition', 'Functions', 'Collections', 'Real programs', 'Command AI', 'How computers work'];
 
 // ---------- saving ----------
 let store = null, timers = {};
@@ -20,21 +13,23 @@ const saveEl = document.getElementById('save');
 const local = () => { try { localStorage.setItem('py50', JSON.stringify(S)); } catch { if (window.CLASS) saveEl.textContent = 'Not saved: this browser blocks storage'; } };
 function save(day) { local(); if (!store) return;
   clearTimeout(timers[day]); timers[day] = setTimeout(async () => {
-    try { await store.doc('day-' + day).set({solved: S.solved[day] || {}, code: S.code[day] || {}, pos: S.pos?.[day] || 0, at: Date.now()}); saveEl.textContent = ''; }
+    try { await store.doc('day-' + day).set({solved: S.solved[day] || {}, code: S.code[day] || {}, pos2: S.pos?.[day] || 0, at: Date.now()}); saveEl.textContent = ''; }
     catch { saveEl.textContent = 'Saved on this device only'; } }, 1200); }
-let testT; function saveTests(keep) { if (!keep) S.testsAt = Date.now(); local(); if (!store) return; clearTimeout(testT); testT = setTimeout(() => store.doc('tests').set({tests: S.tests || [], cur: S.cur || null, at: S.testsAt}).catch(() => { saveEl.textContent = 'Saved on this device only'; }), 800); }
-let fresh = true; try { const o = JSON.parse(localStorage.getItem('py50')); if (o?.solved) { S = {...S, ...o}; fresh = false; } } catch {}
+let testT; function saveTests(keep) { if (!keep) S.testsAt = Date.now(); local(); if (!store) return; clearTimeout(testT); testT = setTimeout(() => store.doc('tests2').set({tests: S.tests || [], cur: S.cur || null, at: S.testsAt}).catch(() => { saveEl.textContent = 'Saved on this device only'; }), 800); }
+let fresh = true; try { const o = JSON.parse(localStorage.getItem('py50')); if (o?.solved) { S = {...S, ...o}; fresh = false;
+  // The lessons were rewritten: what was solved and typed in the old ones stays, but places and tests of the old days don't fit the new ones.
+  if (o.v !== 2) S = {...S, v: 2, last: 1, pos: {}, oldTests: o.tests || [], tests: [], cur: null, testsAt: 0}; } } catch {}
 async function cloud() {
   const db = await window.claude?.use?.('db'), user = await window.claude?.use?.('user'); if (!db || !user) return;
   const id = await user.id(); if (!id) return;
   const col = db.collection('data/users/' + id), snap = await col.get(); let changed = false;
-  for (const d of snap.docs) { if (d.id === 'files') { const f = d.data().files || {}; S.files = fresh ? {...S.files, ...f} : {...f, ...S.files}; continue; } if (d.id === 'tests') { const v = d.data(); if ((v.at || 0) > (S.testsAt || 0)) { S.tests = v.tests || []; S.cur = v.cur || null; S.testsAt = v.at; changed = true; } continue; } const n = d.id?.replace('day-', ''); if (!/^p?\d+$/.test(n)) continue; const v = d.data();
+  for (const d of snap.docs) { if (d.id === 'files') { const f = d.data().files || {}; S.files = fresh ? {...S.files, ...f} : {...f, ...S.files}; continue; } if (d.id === 'tests2') { const v = d.data(); if ((v.at || 0) > (S.testsAt || 0)) { S.tests = v.tests || []; S.cur = v.cur || null; S.testsAt = v.at; changed = true; } continue; } const n = d.id?.replace('day-', ''); if (!/^[pq]?\d+$/.test(n)) continue; const v = d.data();
     const a = S.solved[n] || {}, b = {...a, ...(v.solved || {})};
     if (Object.keys(b).length > Object.keys(a).length) changed = true;
-    S.solved[n] = b; S.code[n] = {...(v.code || {}), ...(S.code[n] || {})}; if (v.pos && !S.pos?.[n]) (S.pos ??= {})[n] = v.pos; }
+    S.solved[n] = b; S.code[n] = {...(v.code || {}), ...(S.code[n] || {})}; if (v.pos2 && !S.pos?.[n]) (S.pos ??= {})[n] = v.pos2; }
   store = col; local(); if (changed) { if (!main.contains(document.activeElement)) route(); }
   for (const n in S.solved) if (!snap.docs.some(d => d.id === 'day-' + n)) save(n);
-  if (S.testsAt && !snap.docs.some(d => d.id === 'tests')) saveTests(true);
+  if (S.testsAt && !snap.docs.some(d => d.id === 'tests2')) saveTests(true);
 }
 const need = d => d.blocks.filter(b => b.key && !b.opt);
 const solved = (d, k) => !!S.solved[d.n]?.[k];
@@ -301,7 +296,7 @@ const B = {
     if (c.done) open(); const go = $('button', {onclick: () => { if (ta.value.split('\n').filter(l => l.trim()).length < Math.min(3, b.steps.length)) { msg.className = 'msg no'; msg.textContent = 'Write at least three steps first. A rough try is fine.'; return; } open(); c.win(); }}, 'Compare with a good plan');
     return [prose(b.text), wrap, $('div', {className: 'row'}, go), after, msg]; },
   walk(d, b, c) { let i = 0; const L = b.code.split('\n'), seen = $('table', {className: 'vars'}), out = $('pre', {className: 'out'}), msg = $('p', {className: 'said', role: 'status'}, 'Nothing has run yet.'), code = $('ol', {className: 'walk'}, L.map(l => $('li', {innerHTML: hi(l) || ' '}))), first = b.steps.some(s => s.vars.length);
-    const go = $('button', {onclick: () => { if (i >= b.steps.length) { i = 0; out.textContent = ''; } const s = b.steps[i++]; [...code.children].forEach((l, j) => l.className = j === s.line - 1 ? 'on' : ''); if (s.out) out.textContent += s.out + '\n'; msg.innerHTML = inl(s.say); if (first) seen.replaceChildren($('tr', {}, s.vars.map(v => $('th', {}, v[0]))), $('tr', {}, s.vars.map(v => $('td', {}, v[1])))); go.textContent = i < b.steps.length ? 'Next step' : 'Watch it again'; if (i === b.steps.length) c.win(); }}, 'Next step');
+    const go = $('button', {onclick: () => { if (i >= b.steps.length) { i = 0; out.textContent = ''; } const s = b.steps[i++]; [...code.children].forEach((l, j) => l.className = j === s.line - 1 ? 'on' : ''); code.querySelector('.on')?.scrollIntoView({block: 'nearest'}); if (s.out) out.textContent += s.out + '\n'; out.scrollTop = out.scrollHeight; msg.innerHTML = inl(s.say); if (first) seen.replaceChildren($('tr', {}, s.vars.map(v => $('th', {}, v[0]))), $('tr', {}, s.vars.map(v => $('td', {}, v[1])))); go.textContent = i < b.steps.length ? 'Next step' : 'Watch it again'; if (i === b.steps.length) c.win(); }}, 'Next step');
     return [prose(b.text), code, first && seen, $('div', {className: 'row'}, go), msg, out].filter(Boolean); },
   do(d, b, c) { const g = JSON.parse(c.get() || '{}'); return [prose(b.text), $('ul', {className: 'ticks'}, b.items.map((t, i) => $('li', {}, $('label', {}, $('input', {type: 'checkbox', id: `${c.id}-${i}`, checked: !!g[i], onchange: e => { g[i] = e.target.checked; c.set(JSON.stringify(g)); }}), $('span', {innerHTML: inl(t)})))))]; }
 };
@@ -314,7 +309,7 @@ function grade(test) { const m = new Map(); for (const it of test.items) { const
   return [...m.values()].map(g => ({...g, level: g.right === g.n ? 'strong' : g.right ? 'shaky' : 'weak'})).sort((a, b) => a.right / a.n - b.right / b.n || a.t.day - b.t.day); }
 // Newest result for each topic, with how many tests ago it was asked.
 function levels() { const m = new Map(); (S.tests || []).forEach((x, i) => grade(x).forEach(g => m.set(g.t, {level: g.level, i}))); return m; }
-const shaky = () => [...levels()].filter(([t, x]) => t.day <= 14 && x.level !== 'strong').map(([t]) => t);
+const shaky = () => [...levels()].filter(([t, x]) => t.day <= 28 && x.level !== 'strong').map(([t]) => t);
 const doneDays = () => DAYS.filter(isDone).map(d => d.n);
 function due() { const seen = new Set((S.tests || []).flatMap(t => t.days)), fresh = doneDays().filter(n => !seen.has(n)), last = S.tests?.at(-1);
   const old = last && Date.now() - last.at > 7 * 864e5; return {fresh, first: !last, ready: last ? fresh.length >= 7 || (old && fresh.length > 0) : fresh.length >= 4, wait: Math.max(1, (last ? 7 : 4) - fresh.length)}; }
@@ -441,22 +436,22 @@ function practiceDay(n) { const test = S.tests?.[n - 1], F = test && focus(test)
     blocks.push({type: 'part', slot: 'part' + i, title: t.name, text: `Topic ${i + 1} of ${F.length}, from [day ${t.day}](#day-${t.day}).`}); t.learn.forEach((b, k) => add(b, k ? b.title : 'From the beginning'));
     if (x) blocks.push({type: 'text', slot: 'claude-' + t.id, title: 'What tripped you up', text: x.text, by: 'Claude, from your answers'});
     const easy = g.level === 'weak' ? t.easy.filter(b => !miss.some(q => q.id === b.id)) : []; [...easy, ...t.practice].forEach(b => add(b)); x?.blocks.forEach(b => add(b)); miss.forEach(q => { const b = itemOf(q.id); add(b, 'Once more: ' + (b.title || 'from the test')); }); });
-  return {n: 'p' + n, practice: n, title: 'Practice day', blocks, recap: `Say it in one sentence for each topic, without looking: ${F.map(g => g.t.name).join('; ')}. Your next test will ask.`, intro: `Made from your ${n === 1 ? 'check-up' : `test ${n}`}. ${F.length > 1 ? 'Take the topics in this order, and make a break between them.' : ''} It starts very easy on purpose.`}; }
+  return {n: 'q' + n, practice: n, title: 'Practice day', blocks, recap: `Say it in one sentence for each topic, without looking: ${F.map(g => g.t.name).join('; ')}. Your next test will ask.`, intro: `Made from your ${n === 1 ? 'check-up' : `test ${n}`}. ${F.length > 1 ? 'Take the topics in this order, and make a break between them.' : ''} It starts very easy on purpose.`}; }
 const practiceDone = n => { const d = practiceDay(n); return !d || isDone(d); };
-function tips() { const top = Math.max(5, ...doneDays().map(n => n + 1), +S.last || 1), L = DAYS.filter(d => d.tip && d.n <= top);
+function tips() { const top = Math.max(3, ...doneDays().map(n => n + 1), +S.last || 1), L = DAYS.filter(d => d.tip && d.n <= top);
   view({title: 'When to use what', label: 'Tips', exit: '#menu', cls: 'long', kids: [$('p', {}, 'Read the question, find the clue, pick the tool. This page grows with you: it holds the tips up to the day you are on.'), $('div', {className: 'parts'}, L.map(d => { const e = $('details', {open: d === L.at(-1)}, $('summary', {}, `Day ${d.n}: ${d.title}`), prose(d.tip)); e.setAttribute('name', 'tip'); return e; }))]}); }
 
 // ---------- pages ----------
 const today = () => { const last = DAYS[S.last - 1]; return last && !isDone(last) ? last : DAYS.find(d => !isDone(d)) || DAYS[DAYS.length - 1]; };
 const plain = s => s.replace(/`|\*\*/g, '');
-function home() { const cur = today(), n = DAYS.filter(isDone).length, T = S.tests?.length || 0, D = due(), begun = Object.keys(S.solved[cur.n] || {}).length || S.pos?.[cur.n];
-  const todo = S.cur ? ['#test', 'Go on with your test'] : T && !practiceDone(T) ? [Object.keys(S.solved['p' + T] || {}).length ? '#practice-' + T : '#result-' + T, 'Your practice day'] : D.ready ? ['#test', D.first ? `Check-up on days 1 to ${Math.max(...D.fresh)}` : 'Your weekly test'] : null;
+function home() { const cur = today(), n = DAYS.filter(isDone).length, T = S.tests?.length || 0, D = due(), begun = need(cur).some(b => solved(cur, b.key)) || S.pos?.[cur.n];
+  const todo = S.cur ? ['#test', 'Go on with your test'] : T && !practiceDone(T) ? [Object.keys(S.solved['q' + T] || {}).length ? '#practice-' + T : '#result-' + T, 'Your practice day'] : D.ready ? ['#test', D.first ? `Check-up on days 1 to ${Math.max(...D.fresh)}` : 'Your weekly test'] : null;
   topBar.replaceChildren($('b', {}, '50 days of Python'), $('span'), link('#menu', 'Menu')); foot.replaceChildren(); foot.hidden = true; main.className = 'homep';
   main.replaceChildren($('section', {className: 'home'}, $('span', {className: 'day'}, 'Day ' + cur.n), $('h1', {tabIndex: -1}, cur.title), $('p', {}, plain(cur.intro).split(/(?<=[.?!]) (?=[A-Z])/).reduce((a, s) => a.length + s.length < 130 ? (a + ' ' + s).trim() : a, '') || plain(cur.intro)),
       $('div', {className: 'acts'}, todo && $('a', {className: 'main', href: todo[0]}, todo[1]), $('a', {className: todo ? 'link' : 'main', id: 'start', href: '#day-' + cur.n}, `${begun ? 'Continue' : 'Start'}${todo ? ' day ' + cur.n : ''}`))),
     $('div', {className: 'fifty'}, bars(DAYS.length, i => DAYS[i] === cur ? 'now' : isDone(DAYS[i]) ? 'y' : ''), $('div', {}, $('span', {}, `${n} of ${DAYS.length} days finished`), link('#days', 'See all days')))); }
 function days() { const cur = today(), n = DAYS.filter(isDone).length;
-  view({title: 'All 50 days', label: `${n} of ${DAYS.length} finished`, cls: 'long', kids: [$('div', {className: 'parts'}, STAGES.map(([t], i) => { const L = DAYS.filter(d => d.stage === i + 1), e = $('details', {open: L.includes(cur)}, $('summary', {}, t, $('span', {}, `Days ${L[0]?.n} to ${L.at(-1)?.n}`)),
+  view({title: 'All 50 days', label: `${n} of ${DAYS.length} finished`, cls: 'long', kids: [$('div', {className: 'parts'}, STAGES.map((t, i) => { const L = DAYS.filter(d => d.stage === i + 1), e = $('details', {open: L.includes(cur)}, $('summary', {}, t, $('span', {}, `Days ${L[0]?.n} to ${L.at(-1)?.n}`)),
     $('ol', {className: L.length > 9 ? 'many' : ''}, L.map(d => { const k = need(d), m = k.filter(b => solved(d, b.key)).length; return $('li', {className: d === cur ? 'now' : ''}, $('a', {href: '#day-' + d.n}, $('i', {}, String(d.n)), $('span', {}, d.title), $('i', {}, m === k.length ? '✓' : m ? `${m} of ${k.length}` : ''))); }))); e.setAttribute('name', 'part'); return e; }))]}); }
 function menu() { const T = S.tests?.length || 0, row = (href, t, x) => $('a', {href}, t, x && $('span', {}, x)), free = $('button', {type: 'button', onclick: () => { S.free = !S.free; local(); menu(); }}, 'Skip exercises while testing', $('span', {}, S.free ? 'On' : 'Off'));
   view({title: 'Menu', label: '', cls: 'long', kids: [$('nav', {className: 'big'}, row('#days', 'All days'), row('#test', S.cur ? 'Go on with your test' : 'Weekly test'), T ? row('#result-' + T, 'Last result') : null, row('#tips', 'Tips', 'When to use what'), row('#labs', 'Labs'), $('button', {type: 'button', onclick: () => window.openTerm()}, 'Terminal'), !window.CLASS && free), window.CLASS && classNote()]}); }
@@ -466,7 +461,7 @@ function classNote() { let sure = false; const b = $('button', {className: 'unde
 // ---------- a lesson: screen 1 is the start, then one block on each screen, then the end ----------
 let sub = 0, fromEnd = false; const FREE = ['text', 'tip', 'part', 'widget', 'do'], RERUN = ['run', 'code', 'sql', 'term'];
 const base = d => d.practice ? `#practice-${d.practice}` : `#day-${d.n}`;
-function resume(d) { const at = S.pos?.[d.n]; if (at) return Math.min(at, d.blocks.length + 1); if (!Object.keys(S.solved[d.n] || {}).length || isDone(d)) return 0; return 1 + d.blocks.findIndex(b => b.key && !b.opt && !solved(d, b.key)); }
+function resume(d) { const at = S.pos?.[d.n]; if (at) return Math.min(at, d.blocks.length + 1); if (!need(d).some(b => solved(d, b.key)) || isDone(d)) return 0; return 1 + d.blocks.findIndex(b => b.key && !b.opt && !solved(d, b.key)); }
 function lesson(d, at) { const N = d.blocks.length + 2, k = Math.max(0, Math.min(N - 1, at ?? resume(d))), b = d.blocks[k - 1], K = need(d); if (!d.practice) S.last = d.n;
   if ((S.pos?.[d.n] || 0) !== k) { (S.pos ??= {})[d.n] = k; if (S.solved[d.n] || k > 1) save(d.n); else local(); }
   const last = fromEnd; fromEnd = false; if (!last) sub = 0; if (!worker) boot();
