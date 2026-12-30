@@ -1,6 +1,6 @@
 # 50 Days of Python
 
-One lesson a day for 50 days, with 418 exercises that check your code for you. A test each week finds your weak topics and builds a practice day for them.
+One lesson a day for 50 days, with 602 exercises that check your code for you. A test each week finds your weak topics and builds a practice day for them.
 
 **[Open the course](https://aaravnanda15.github.io/50-days-of-python/)** in your browser, or download it below. There is nothing to install and no account.
 
@@ -30,14 +30,13 @@ The download is a single file and works without internet.
 
 ## What is inside
 
-- A lesson each day, one step on each screen, from first variables to functions, files, JSON, objects, algorithms, SQL and working with AI tools.
+- A lesson each day, one step on each screen, always in the same order: a problem, a plan in your own words, one new idea in small steps, build it, find three bugs, then solve one on your own.
+- Eight sections: first programs, decisions, repetition, functions, collections, real programs, working with AI, and how computers work.
 - Python running inside the page, with a terminal you can open on any day.
 - 11 labs, including sorting, SQL, logic, networks and a small neuron.
 - A weekly test on what you have finished, with weak topics coming back until you know them. It gives you a practice day, and a prompt that you can paste into any AI.
-- A "When to use what" table each day, collected under **Tips**.
+- "When to use what" tables, collected under **Tips**.
 - A **Copy question for AI** button that asks for a hint, not the answer.
-
-A few optional steps (days 21 to 24) use real Python on your own computer. You can skip them.
 
 ## Good to know
 
