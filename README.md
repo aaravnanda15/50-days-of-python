@@ -30,7 +30,7 @@ The download is a single file and works without internet.
 
 ## What is inside
 
-- A lesson each day, from first variables to functions, files, JSON, objects, algorithms, SQL and working with AI tools.
+- A lesson each day, one step on each screen, from first variables to functions, files, JSON, objects, algorithms, SQL and working with AI tools.
 - Python running inside the page, with a terminal you can open on any day.
 - 11 labs, including sorting, SQL, logic, networks and a small neuron.
 - A weekly test on what you have finished, with weak topics coming back until you know them. It gives you a practice day, and a prompt that you can paste into any AI.
@@ -51,4 +51,4 @@ The lessons and exercises are original. The choice of topics was guided by:
 - [Practical Python Programming](https://github.com/dabeaz-course/practical-python) by David Beazley (CC BY-SA 4.0)
 - [30 Days of Python](https://github.com/Asabeneh/30-Days-Of-Python) by Asabeneh Yetayeh
 
-The file includes Brython (BSD), sql.js (MIT), and the Rubik and JetBrains Mono fonts (SIL Open Font License). Their licences are in [`licences`](licences).
+The file includes Brython (BSD), sql.js (MIT), and the Inter, Doto and JetBrains Mono fonts (SIL Open Font License). Their licences are in [`licences`](licences).
