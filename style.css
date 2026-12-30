@@ -81,3 +81,4 @@ textarea.plain.short{min-height:120px}
 .marks{width:100%}.marks .strong{color:var(--ok);font-weight:600}.marks .shaky,.marks .weak{color:var(--no);font-weight:600}
 details{border-bottom:1px solid var(--line);padding:10px 0}summary{cursor:pointer;font-weight:500;min-height:28px}details[open] summary{margin-bottom:10px}
 #s-test .opts+.msg{display:none}
+.ask{display:flex;gap:8px;margin-top:6px;white-space:normal}.ask input{flex:1;background:#1b3347;color:#fff;border-color:#48647b;font-family:var(--mono)}.ask button.alt{color:#fff}

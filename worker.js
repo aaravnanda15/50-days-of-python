@@ -3,7 +3,8 @@ let window = self;
 console.log = console.error = console.warn = console.info = () => {};
 importScripts('lib/brython.min.js', 'lib/brython_stdlib.js');
 self.py_out = () => out;
-let out = '', SQL = null;
+let out = '', SQL = null, asked = false, now = 0;
+self.py_need = () => { asked = true; postMessage({id: now, need: true, out}); };
 const LIMIT = 40000;
 self.py_write = s => { if (out.length < LIMIT) out += s; else throw new Error('Too much output'); };
 self.sql_open = () => { const db = new SQL.Database(); return {
@@ -43,8 +44,14 @@ def _open(name, mode="r", *a, **k):
 builtins.open = _open
 _time.sleep = lambda s: None
 _answers = []
+class _Need(BaseException): pass
+_state = {"checking": False, "need": False}
 def _input(prompt=""):
-    if not _answers: raise EOFError("no more typed input: add lines to the input box")
+    if _state["checking"]: raise EOFError("the checks call your function, so it must get its values through the brackets, not from input()")
+    if not _answers:
+        # The page asks the person, then runs the program again from the start with that answer added.
+        if not _state["need"]: _js.py_write(str(prompt)); _state["need"] = True; _js.py_need()
+        raise _Need()
     a = _answers.pop(0); print(str(prompt) + a); return a
 builtins.input = _input
 class _Sqlite:
@@ -102,14 +109,19 @@ def _trace(e, src):
     t = type(e).__name__
     if t == 'JavascriptError' and 'call stack' in str(e): return msg + 'RecursionError: maximum recursion depth exceeded'
     return msg + (f"{t}: {e}" if str(e) else t)
-def _run(src, tests, files, typed):
-    _files.clear(); _files.update(_json.loads(files)); _answers[:] = _json.loads(typed)
+def _begin(src, files, typed, seed):
+    _files.clear(); _files.update(_json.loads(files)); _answers[:] = _json.loads(typed); _state["checking"] = _state["need"] = False
+    if "random" in src:
+        import random; random.seed(seed)
+def _run(src, tests, files, typed, seed):
+    _begin(src, files, typed, seed)
     ns = {"__name__": "__main__"}
     res = {"ok": True, "error": None, "tests": []}
     try: exec(compile(src, "main.py", "exec"), ns)
     except SystemExit: pass
     except BaseException as e: res["ok"] = False; res["error"] = _trace(e, src)
     if res["ok"]:
+        _state["checking"] = True
         ns["OUTPUT"] = _js.py_out(); ns["SOURCE"] = src
         for label, code in _json.loads(tests):
             try: exec(compile(code, "check", "exec"), ns); res["tests"].append([label, True, ""])
@@ -118,9 +130,18 @@ def _run(src, tests, files, typed):
     return _json.dumps(res)
 _js.py_run = _run
 _repl = {"__name__": "__main__"}
-_saved = {}
-def _line(src, mode, files):
-    _files.clear(); _files.update(_json.loads(files)); err = None
+_asks = []
+def _snapshot():
+    import copy
+    memo, snap = {}, {}
+    for k, v in _repl.items():
+        try: snap[k] = copy.deepcopy(v, memo) if isinstance(v, (list, dict, set)) or type(v).__module__ == "__main__" else v
+        except Exception: snap[k] = v
+    return snap
+def _line(src, mode, files, typed, seed):
+    _begin(src, files, typed, seed); err = None
+    if "input" in src: _asks.append(1)
+    before = _snapshot() if _asks and mode != "file" else None
     try:
         if mode == "file":
             ns = {"__name__": "__main__"}; exec(compile(src, "main.py", "exec"), ns)
@@ -132,6 +153,7 @@ def _line(src, mode, files):
                 if v is not None: _repl["_"] = v; print(repr(v))
     except SystemExit: pass
     except BaseException as e: err = _trace(e, src)
+    if _state["need"] and before is not None: _repl.clear(); _repl.update(before)
     return _json.dumps({"ok": err is None, "error": err, "tests": [], "files": dict(_files)})
 _js.py_line = _line
 `;
@@ -139,10 +161,10 @@ let bootError = null;
 try { __BRYTHON__.runPythonSource(PRELUDE, 'prelude'); } catch (e) { bootError = String(e.$message || e.message || e); }
 postMessage({ready: !bootError, error: bootError});
 onmessage = async ({data: m}) => {
-  out = '';
+  out = ''; asked = false; now = m.id;
   try {
     if (/sqlite3/.test(m.code + JSON.stringify(m.tests)) && !SQL) { importScripts('lib/sql-wasm-inline.js'); SQL = await initSqlJs(); }
-    const r = JSON.parse(m.repl ? self.py_line(m.code, m.repl, JSON.stringify(m.files || {})) : self.py_run(m.code, JSON.stringify(m.tests || []), JSON.stringify(m.files || {}), JSON.stringify(m.typed || [])));
-    postMessage({id: m.id, out, ...r});
+    const r = JSON.parse(m.repl ? self.py_line(m.code, m.repl, JSON.stringify(m.files || {}), JSON.stringify(m.typed || []), m.seed || 1) : self.py_run(m.code, JSON.stringify(m.tests || []), JSON.stringify(m.files || {}), JSON.stringify(m.typed || []), m.seed || 1));
+    postMessage(asked ? {id: m.id, idle: true} : {id: m.id, out, ...r});
   } catch (e) { postMessage({id: m.id, out, ok: false, error: String(e.$message || e.message || e), tests: []}); }
 };

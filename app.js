@@ -46,12 +46,21 @@ function boot() { worker = new Worker(window.OFFLINE ? OFFLINE.worker : 'worker.
   ready = new Promise((ok, no) => { worker.onmessage = ({data}) => { if ('ready' in data) data.ready ? ok() : no(new Error(data.error)); else if (job?.id === data.id) { job.ok(data); } };
     worker.onerror = e => { e.preventDefault?.(); no(new Error('Python could not start. Reload the page.')); }; }); ready.catch(() => {}); }
 let chain = Promise.resolve();
-function py(o) { const run = async () => { if (!worker) boot();
+function once(o) { const run = async () => { if (!worker) boot();
     try { await ready; } catch (e) { return {out: '', ok: false, error: e.message, tests: []}; }
-    return new Promise(res => { const id = ++seq, stop = why => { worker.terminate(); worker = null; job = null; boot(); res({out: '', ok: false, error: why, tests: []}); };
-      const t = setTimeout(() => stop('Stopped after 8 seconds. Look for a loop that never ends.'), 8000);
-      job = {id, ok: d => { clearTimeout(t); job = null; res(d); }}; worker.postMessage({id, ...o}); }); };
+    return new Promise(res => { const id = ++seq, reset = () => { worker.terminate(); worker = null; job = null; boot(); };
+      let t = setTimeout(() => { reset(); res({out: '', ok: false, error: 'Stopped after 8 seconds. Look for a loop that never ends.', tests: []}); }, 8000), asked = null;
+      // A program that waits for input() has reported what it printed so far. If it does not come to rest (a bare except can swallow the stop), it is restarted.
+      job = {id, ok: d => { if (d.need) { asked = {out: d.out, need: true, ok: false, tests: []}; clearTimeout(t); t = setTimeout(() => { reset(); res(asked); }, 300); return; } clearTimeout(t); job = null; res(d.idle ? asked : d); }}; worker.postMessage({id, ...o}); }); };
   return chain = chain.then(run, run); }
+// o.ask(result) gets the next line from the person. The program then runs again from the start with every answer so far, which looks the same as if it had waited.
+async function py(o) { const {ask, ...rest} = o, typed = [...(o.typed || [])], seed = Math.floor(Math.random() * 1e9) + 1;
+  for (;;) { const r = await once({...rest, typed, seed}); if (!r.need) return r;
+    if (!ask) return {...r, error: 'EOFError: this program waits for input()'};
+    const a = await ask(r); if (a === null) return {...r, error: 'You stopped the program.'}; typed.push(a); } }
+const asker = el => r => new Promise(res => { const inp = $('input', {ariaLabel: 'Type the answer for the program', autocapitalize: 'off', spellcheck: false}); inp.setAttribute('autocomplete', 'off');
+  const f = $('form', {className: 'ask'}, inp, $('button', {className: 'go'}, 'Enter'), $('button', {type: 'button', className: 'alt', onclick: () => res(null)}, 'Stop')); f.onsubmit = e => { e.preventDefault(); inp.disabled = true; res(inp.value); };
+  el.replaceChildren(r.out, f); inp.focus({preventScroll: true}); f.scrollIntoView({block: 'nearest'}); });
 
 // ---------- text and code ----------
 const KW = 'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' ');
@@ -131,7 +140,7 @@ Files:  ls    cat FILE    edit FILE    python FILE    rm FILE    clear`;
 function terminal(id) { const log = $('div'), inp = $('input', {id, ariaLabel: 'Terminal input', autocapitalize: 'off', spellcheck: false}), pr = $('span', {}, '>>>'); inp.setAttribute('autocomplete', 'off');
   let buf = [], past = [], at = 0; const box = $('div', {className: 'term live'}), edit = $('div'), put = (t, c = '') => { if (t) log.append($('div', {className: c}, t.replace(/\n$/, ''))); };
   const openEd = n => { const e = editor(id + '-ed', S.files[n] || '', null, 'File ' + n); edit.replaceChildren($('p', {className: 'kind'}, 'Editing ' + n), e.el, $('div', {className: 'row'}, $('button', {onclick: () => { S.files[n] = e.value; saveFiles(); put('saved ' + n); }}, 'Save'), $('button', {className: 'go', onclick: () => { S.files[n] = e.value; saveFiles(); exec('python ' + n); }}, 'Save and run'), $('button', {className: 'alt', onclick: () => edit.replaceChildren()}, 'Close'))); e.ta.focus(); };
-  async function send(code, repl) { inp.disabled = true; const r = await py({code, repl, files: S.files}); put(r.out); put(r.error, 'err'); if (r.files) { S.files = r.files; saveFiles(); } inp.disabled = false; inp.focus({preventScroll: true}); box.scrollTop = box.scrollHeight; }
+  async function send(code, repl) { inp.disabled = true; const live = $('div'); log.append(live); const r = await py({code, repl, files: S.files, ask: q => { const a = asker(live)(q); box.scrollTop = box.scrollHeight; return a; }}); live.remove(); put(r.out); put(r.error, 'err'); if (r.files) { S.files = r.files; saveFiles(); } inp.disabled = false; inp.focus({preventScroll: true}); box.scrollTop = box.scrollHeight; }
   async function exec(v) { const m = v.match(/^(ls|cat|rm|edit|python|python3|clear|help)(?:\s+([\w.-]+))?$/);
     if (!m || (m[1] === 'help' && m[2])) return send(v, 'line'); const [, k, f] = m;
     if (k === 'clear') return log.replaceChildren(); if (k === 'help') return put(HELP); if (k === 'ls') return put(Object.keys(S.files).join('   ') || '(no files)');
@@ -203,8 +212,8 @@ const B = {
     return [prose(b.text), ta, $('div', {className: 'row'}, cmp, more), msg, rep, box]; },
   run(d, b, c) { const out = $('pre', {className: 'out'}), ed = editor(c.id, c.get() ?? b.code, c.set), go = $('button', {'data-run': 1}, 'Run');
     let typed = b.typed ? $('input', {id: c.id + '-in', value: b.typed.join(', '), ariaLabel: 'Typed input, separated by commas'}) : null;
-    go.onclick = () => busy(go, async () => show(out, await py({code: ed.value, files: b.files, typed: typed?.value.split(',').map(s => s.trim())})));
-    return [prose(b.text), ed.el, typed && $('label', {}, 'What you type in when it asks, separated by commas ', typed), $('div', {className: 'row'}, go, $('button', {className: 'alt', onclick: () => ed.value = b.code}, 'Reset')), out]; },
+    go.onclick = () => busy(go, async () => show(out, await py({code: ed.value, files: b.files, typed: typed?.value.trim() ? typed.value.split(',').map(s => s.trim()) : [], ask: asker(out)})));
+    return [prose(b.text), ed.el, typed && $('label', {}, 'Answers for input(), separated by commas. Empty the box to type them one by one while it runs. ', typed), $('div', {className: 'row'}, go, $('button', {className: 'alt', onclick: () => ed.value = b.code}, 'Reset')), out]; },
   quiz(d, b, c) { const msg = $('p', {className: 'msg', role: 'status'}), els = [];
     const pick = (i, quiet) => { const ok = b.opts[i].ok; if (!ok) c.miss?.(b.opts[i].t); els[i].classList.add(ok ? 'good' : 'bad');
       msg.className = 'msg ' + (ok ? 'ok' : 'no'); msg.innerHTML = ok ? `Right. <span class="why">${inl(b.why)}</span>` : 'Not that one. Look again and try another.';
@@ -237,14 +246,14 @@ const B = {
     return [prose(b.text), pre, $('div', {className: 'row'}, go), msg, out]; },
   code(d, b, c) { let last = 'not run yet', shown = 0; const out = $('pre', {className: 'out'}), ed = editor(c.id, c.get() ?? b.start, c.set), go = $('button', {'data-run': 1}, 'Run and check');
     const list = $('ul', {className: 'tests'}, b.tests.map(t => $('li', {className: c.done ? 'y' : ''}, t[0]))), hints = $('ol'), msg = $('p', {className: 'msg', role: 'status'});
-    go.onclick = () => busy(go, async () => { const r = await py({code: ed.value, tests: b.tests, files: b.files, typed: b.typed}); show(out, r); last = (r.out || '').slice(-800) + '\n' + (r.error || '') + '\n' + r.tests.filter(t => !t[1]).map(t => 'Failed: ' + t[0] + ' ' + t[2]).join('\n');
+    go.onclick = () => busy(go, async () => { const r = await py({code: ed.value, tests: b.tests, files: b.files, typed: b.typed, ask: asker(out)}); show(out, r); last = (r.out || '').slice(-800) + '\n' + (r.error || '') + '\n' + r.tests.filter(t => !t[1]).map(t => 'Failed: ' + t[0] + ' ' + t[2]).join('\n');
       [...list.children].forEach((li, i) => { const t = r.tests[i]; li.className = t ? t[1] ? 'y' : 'x' : ''; li.replaceChildren(b.tests[i][0], t && !t[1] && t[2] ? $('small', {}, t[2]) : ''); });
       const n = r.tests.filter(t => t[1]).length, ok = r.ok && n === b.tests.length; msg.className = 'msg ' + (ok ? 'ok' : 'no');
       msg.textContent = ok ? 'Every check passes.' : r.ok ? `${n} of ${b.tests.length} checks pass.` : 'It stopped with an error. Read the last line first.'; if (ok) { c.win(); sol.hidden = false; } else c.miss?.(ed.value); });
     const sol = $('button', {className: 'alt', hidden: !c.done && b.hints.length > 0, onclick: () => { if (!confirmed) { confirmed = true; sol.textContent = 'Really show it? Click again'; return; } solBox.hidden = !solBox.hidden; sol.textContent = solBox.hidden ? 'Show one solution' : 'Hide the solution'; }}, 'Show one solution');
     let confirmed = c.done; const solBox = $('pre', {hidden: true, innerHTML: `<code>${hi(b.solution)}</code>`});
     const hint = $('button', {className: 'alt', hidden: !b.hints.length, onclick: () => { hints.append($('li', {innerHTML: inl(b.hints[shown++])})); if (shown >= b.hints.length) { hint.hidden = true; sol.hidden = false; } }}, 'Hint');
-    if (c.test) { const just = $('button', {className: 'alt', onclick: () => busy(just, async () => show(out, await py({code: ed.value, files: b.files, typed: b.typed})))}, 'Only run it'); return [prose(b.text), ed.el, list, $('div', {className: 'row'}, go, just), msg, out]; }
+    if (c.test) { const just = $('button', {className: 'alt', onclick: () => busy(just, async () => show(out, await py({code: ed.value, files: b.files, typed: b.typed, ask: asker(out)})))}, 'Only run it'); return [prose(b.text), ed.el, list, $('div', {className: 'row'}, go, just), msg, out]; }
     const [ask, ans] = askClaude(d, b, () => ed.value, () => last), aid = $('div'), H = help(b, c, ed, aid);
     return [prose(b.text), ed.el, list, $('div', {className: 'row'}, go, H, hint, ask, sol, $('button', {className: 'alt', onclick: () => ed.value = b.start}, 'Reset')), msg, out, aid, hints, ans, solBox]; },
   trace(d, b, c) { const ins = [], msg = $('p', {className: 'msg', role: 'status'});
