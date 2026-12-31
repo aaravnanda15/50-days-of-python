@@ -35,7 +35,7 @@ pre,code,textarea,.mono,.term,input,.lines,.walk{font-variant-ligatures:none}
 /* editor and output */
 .ed{background:var(--box);border-radius:20px;overflow:auto;display:grid;grid-template-columns:52px minmax(0,1fr);align-content:start;flex:0 4 auto;min-height:104px}.work>.ed{flex-shrink:4}.ed:focus-within{outline:1px solid var(--quiet)}
 .ed pre,.ed textarea{margin:0;padding:18px 20px 18px 8px;font:400 18px/1.6 var(--mono);white-space:pre;border:0;background:none;tab-size:4;letter-spacing:0;overflow:hidden;border-radius:0}.ed .nums{padding:18px 12px 18px 0;text-align:right;color:var(--quiet)}
-.ed .z{position:relative;min-width:max-content;min-height:100%}.ed textarea{position:absolute;inset:0;width:100%;height:100%;resize:none;color:transparent;caret-color:var(--ink);outline:0}.ed textarea::selection{background:#7aa9ff55}
+.ed .z{position:relative;min-width:max-content;height:max-content;min-height:100%}.ed textarea{position:absolute;inset:0;width:100%;height:100%;resize:none;color:transparent;caret-color:var(--ink);outline:0}.ed textarea::selection{background:#7aa9ff55}
 .badline{position:absolute;left:0;right:0;height:1.6em;font-size:18px;top:calc(18px + var(--n)*1.6em);background:#f5a52426;box-shadow:inset 3px 0 0 var(--no)}
 .out{white-space:pre-wrap;overflow-wrap:anywhere;flex:0 1 auto;min-height:78px;max-height:270px;padding-block:14px}.out:empty{display:none}.out::before{content:"Output";display:block;font:400 15px/1.4 var(--sans);color:var(--quiet);margin-bottom:4px}.out .err{color:var(--no)}
 .work>.out{flex:0 1 auto}.aid>.out{max-height:150px}
@@ -91,3 +91,5 @@ pre,.walk li{font-size:var(--fs,17px)}.ed pre,.ed textarea,.badline{font-size:va
 .work>.walk{flex:0 2 auto;min-height:130px}
 
 .work:not(.next)>.task{flex:none}.w .side{display:grid;grid-template-columns:1fr 270px;gap:28px}.w .side>div:first-child{display:flex;flex-direction:column;gap:14px}.w .side p{font-size:16px}
+
+.work:has(.ed textarea:focus)>.out{flex:0 9 auto;min-height:62px}

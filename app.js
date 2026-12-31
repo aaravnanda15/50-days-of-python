@@ -77,7 +77,12 @@ function editor(id, text, onInput, label) {
   const nums = $('pre', {ariaHidden: 'true', className: 'nums'}), bad = $('i', {className: 'badline', hidden: true});
   const draw = () => { pre.innerHTML = hi(ta.value) + '\n '; nums.textContent = ta.value.split('\n').map((_, i) => i + 1).join('\n'); bad.hidden = true; };
   const mark = n => { bad.hidden = !(n > 0 && n <= ta.value.split('\n').length); bad.style.setProperty('--n', n - 1); };
-  ta.addEventListener('input', () => { draw(); onInput?.(ta.value); });
+  // The box scrolls, not the text field in it, so the box has to follow the line you type in.
+  const follow = () => { const box = ta.closest('.ed'); if (!box) return; const st = getComputedStyle(ta), lh = parseFloat(st.lineHeight), pad = parseFloat(st.paddingTop), before = ta.value.slice(0, ta.selectionEnd), n = before.split('\n').length - 1, y = pad + n * lh;
+    box.scrollTop = Math.max(y + lh + pad - box.clientHeight, Math.min(box.scrollTop, y - (n ? 0 : pad)));
+    const w = 52, x = w + 8 + (before.length - before.lastIndexOf('\n') - 1) * parseFloat(st.fontSize) * .6; box.scrollLeft = Math.max(x + 24 - box.clientWidth, Math.min(box.scrollLeft, x - w - 24)); };
+  ta.addEventListener('input', () => { draw(); onInput?.(ta.value); follow(); });
+  ta.addEventListener('keyup', e => { if (/^(Arrow|Home|End|Page)/.test(e.key)) follow(); });
   const put = (s, a, b) => { ta.setRangeText(s, a, b, 'end'); ta.dispatchEvent(new Event('input')); };
   let esc1 = false;
   ta.addEventListener('keydown', e => { const a = ta.selectionStart, b = ta.selectionEnd, v = ta.value, ls = v.lastIndexOf('\n', a - 1) + 1;
@@ -248,7 +253,7 @@ const B = {
     return [prose(b.text), pre, $('div', {className: 'row'}, go), msg, out]; },
   code(d, b, c) { let last = 'not run yet', shown = 0; const out = $('pre', {className: 'out'}), ed = editor(c.id, c.get() ?? b.start, c.set), go = $('button', {'data-run': 1}, 'Run and check');
     const list = $('ul', {className: 'tests'}, b.tests.map(t => $('li', {className: c.done ? 'y' : ''}, t[0]))), hints = $('ol', {className: 'hints'}), msg = $('p', {className: 'msg', role: 'status'});
-    go.onclick = () => busy(go, async () => { const r = await py({code: ed.value, tests: b.tests, files: b.files, typed: b.typed, ask: asker(out)}); show(out, r); last = (r.out || '').slice(-800) + '\n' + (r.error || '') + '\n' + r.tests.filter(t => !t[1]).map(t => 'Failed: ' + t[0] + ' ' + t[2]).join('\n');
+    go.onclick = () => busy(go, async () => { const r = await py({code: ed.value, tests: b.tests, files: b.files, typed: b.typed, ask: asker(out)}); show(out, r); r.tests.forEach(t => { const m = !t[1] && /^NameError: name '(\w+)' is not defined/.exec(t[2] || ''); if (m) t[2] = `Your program has no ${m[1]} yet.`; }); last = (r.out || '').slice(-800) + '\n' + (r.error || '') + '\n' + r.tests.filter(t => !t[1]).map(t => 'Failed: ' + t[0] + ' ' + t[2]).join('\n');
       [...list.children].forEach((li, i) => { const t = r.tests[i]; li.className = t ? t[1] ? 'y' : 'x' : ''; li.replaceChildren(b.tests[i][0], t && !t[1] && t[2] ? $('small', {}, t[2]) : ''); });
       const n = r.tests.filter(t => t[1]).length, ok = r.ok && n === b.tests.length; msg.className = 'msg ' + (ok ? 'ok' : 'no');
       msg.textContent = ok ? 'Every check passes.' : r.ok ? `${n} of ${b.tests.length} checks pass. Next: ${b.tests[r.tests.findIndex(t => !t[1])]?.[0] || ''}${/[.?!]$/.test(b.tests[r.tests.findIndex(t => !t[1])]?.[0]) ? '' : '.'} ${r.tests.find(t => !t[1])?.[2] || ''}` : 'It stopped with an error. Read the last line first.'; if (ok) { c.win(); sol.hidden = false; } else c.miss?.(ed.value); });
